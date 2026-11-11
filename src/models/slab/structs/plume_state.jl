@@ -1,4 +1,9 @@
-struct SLAB_Plume_Integrated{T}
+abstract type VLEPhase end
+struct All_Vapour <: VLEPhase end
+struct Two_Phase <: VLEPhase end
+
+
+struct IntegratedStep{T}
 # the integrated state variables defined in section 2.4 of the SLAB User's Guide
     r::T    # R = ρUBh
     bbv::T  # plume half-width B
@@ -13,7 +18,7 @@ struct SLAB_Plume_Integrated{T}
     sfz::T  # Fz = ∫fzdx
 end
 
-struct SLAB_Thermo_State{T,P}
+struct ThermodynamicState{T,P}
 # the plume variables that are calculated by the thermo subroutine
     cm::T     # mass fraction of the released species in the plume
     cv::T     # volume fraction of the released species in the plume
@@ -30,7 +35,7 @@ struct SLAB_Thermo_State{T,P}
     transported_energy::T # 
 end
 
-struct SLAB_Plume_State{I,T}
+struct PlumeState{I,T}
     integrated::I
     thermo::T
 end

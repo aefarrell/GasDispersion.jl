@@ -1,4 +1,4 @@
-struct SLAB_Release_Source{T}
+struct Source{T}
     bse::T  # B_{se} effective source half-width
     qs::T   # q_s source mass emission rate
     wms::T  # M_s molar mass of released species
@@ -6,11 +6,18 @@ struct SLAB_Release_Source{T}
     cpsl::T # C_{psl} specific heat capacity of released species in liquid phase
     ts::T   # T_s source temperature
     tbp::T  # T_{bp} boiling point of released species
-    dhe::T  # ΔH_{ev} enthalpy of vaporization of released species
-    antoine::SLAB_Antoine{T} # Antoine equation parameters for the source species
+    dhe::T  # ΔH_{ev} enthalpy of vaporization of released species at the normal boiling temperature
+    dhe0::T # ΔH_{ev0} enthalpy of vaporization of released species at SLAB reference temperature
+    antoine::Antoine{T} # Antoine equation parameters for the source species
 end
 
-struct SLAB_Release_Ambient_Air{T}
+function Source(bse, qs, wms, cps, cpsl, ts, tbp, dhe, antoine::Antoine{T}) where T
+    bse, qs, wms, cps, cpsl, ts, tbp, dhe = convert.(T, (bse, qs, wms, cps, cpsl, ts, tbp, dhe))
+    dhe0 = dhe + tbp*(cpsl-cps)
+    return Source{T}(bse, qs, wms, cps, cpsl, ts, tbp, dhe, dhe0, antoine)
+end
+
+struct Air{T}
     wmae::T  # M_{ae} molar mass of air
     wma::T   # M_a molar mass dry air
     wmw::T   # M_w molar mass water
@@ -20,10 +27,23 @@ struct SLAB_Release_Ambient_Air{T}
     cpwv::T  # C_{pwv} specific heat capacity of water vapor
     cpwl::T  # C_{pwl} specific heat capacity of liquid water
     ta::T    # T_a ambient temperature
-    antoine::SLAB_Antoine{T} # Antoine equation parameters for water
+    tref::T  # reference temperature for the enthalpy of vaporization
+    dhw::T   # ΔH_{wv} enthalpy of vaporization of water
+    dhw0::T  # ΔH_{wv0} enthalpy of vaporization of water at SLAB reference temperature
+    antoine::Antoine{T} # Antoine equation parameters for water
 end
 
-struct SLAB_Release_Parameters{T}
-    source::SLAB_Release_Source{T}
-    ambient_air::SLAB_Release_Ambient_Air{T}
+function Air(cmwa::T,ta::T;wma=0.02896,wmw=0.01802,cpa=1005.87,cpwv=1846.0,cpwl=4178.0,tref=298.2,dhw=2441000.0,A=15.08,B=5514.0,C=0.0) where T
+    wma,wmw,cpa,cpwv,cpwl,tref,dhw,A,B,C = convert.(T, (wma,wmw,cpa,cpwv,cpwl,tref,dhw,A,B,C))
+    cmdaa = 1-cmwa
+    cpaa = cmdaa*cpa + cmwa*cpwv
+    wmae = wma*wmw/(wmw+(wma-wmw)*cmwa)
+    dhw0 = dhw + tref*(cpwl-cpwv)
+    antoine = Antoine(A,B,C)
+    return Air(wmae,wma,wmw,cmwa,cpaa,cpa,cpwv,cpwl,ta,tref,dhw,dhw0,antoine)
+end
+
+struct ReleaseParameters{T}
+    source::Source{T}
+    ambient_air::Air{T}
 end

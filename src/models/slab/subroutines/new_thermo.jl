@@ -18,12 +18,16 @@ include("../structs.jl")
 
 # ╔═╡ 7f38c6d2-c4ce-11f1-9d8d-ebbb8a18134b
 md"""
-This is a re-implementation of the original SLAB `thermo` subroutine. The intention is for it to be more modular and align more closely with the SLAB User's Guide model description in section 2.5
+This is a re-implementation of the original SLAB `thermo` subroutine. The intention is for it to be more modular, align more closely with the SLAB User's Guide model description in section 2.5, and better document the details of the various numerical routines.
 """
 
 # ╔═╡ 0f3358c6-99ee-4fd7-8962-5aa211c09960
 md"""
 # Concentrations
+
+The mass fractions of the different components of the cloud (dry air, water, and the released substance) as well as the mass fractions in the different phases (vapour and liquid in the form of droplets) are calculated in the `thermo` subroutine for one basic reason: the phase partition is a function of temperature and the `thermo` subroutine is where that partition is calculated.
+
+The subroutine calculates an initial set of concentrations and uses this to complete the phase equilibrium calculations, then adjusts the final concentrations as needed.
 """
 
 # ╔═╡ b403b73b-7515-4222-bb09-74b228546eb8
@@ -45,8 +49,8 @@ Where ``q_s`` is the source strength and ``B_{s}`` is the effective source radiu
 
 # ╔═╡ 5bee5899-54ef-4a31-a535-7eafe3408cd7
 @inline function total_mass_fraction(downwind_distance,
-									 curr::SLAB_Plume_Integrated, 
-									 p::SLAB_Release_Parameters)
+									 curr::IntegratedStep, 
+									 p::ReleaseParameters)
 	Bₛ = p.source.bse
 	qₛ  = p.source.qs
 	R   = curr.r
@@ -71,8 +75,8 @@ where subscript 0 indicates the value for the previous accepted integration step
 
 # ╔═╡ 23306e15-17d6-4538-b218-336528c95a92
 @inline function vapour_mass_fraction(total_mass_fraction,
-									  curr::SLAB_Plume_Integrated,
-									  last::SLAB_Plume_State; δm=0)
+									  curr::IntegratedStep,
+									  last::PlumeState; δm=0)
 	m = total_mass_fraction
     Rₒ = last.integrated.r
     R = curr.r
@@ -99,7 +103,7 @@ The plume is assumed to be made of three components: the released substance, wit
 
 # ╔═╡ 3fe16300-7c9d-42e2-846b-7aee12baf839
 @inline function water_mass_fraction(total_mass_fraction,
-									 p::SLAB_Release_Parameters)
+									 p::ReleaseParameters)
 	m_wa = p.ambient_air.cmwa # mass fraction water in ambient air
 	m = total_mass_fraction
 	return (1-m)*m_wa
@@ -118,8 +122,8 @@ where subscript 0 indicates the value for the previous accepted integration step
 
 # ╔═╡ f30ea944-57ec-4d13-9c7b-18aecc6c1aca
 @inline function water_vapour_mass_fraction(total_water_mass_fraction,
-											curr::SLAB_Plume_Integrated,
-											last::SLAB_Plume_State; δm=0)
+											curr::IntegratedStep,
+											last::PlumeState; δm=0)
 	m_w = total_water_mass_fraction
 	R₀ = last.integrated.r
     R = curr.r
@@ -143,7 +147,7 @@ The plume is assumed to be made of three components: the released substance, wit
 
 # ╔═╡ 994492cf-6d83-46f7-b712-d6547d453414
 @inline function dry_air_mass_fraction(total_mass_fraction,
-									   p::SLAB_Release_Parameters)
+									   p::ReleaseParameters)
 	m_wa = p.ambient_air.cmwa # mass fraction water in ambient air
 	m = total_mass_fraction
 	return (1-m)*(1-m_wa)
@@ -166,7 +170,7 @@ Note: the User's Guide uses $M_a$ for the molar mass of ambient air in equation 
 
 # ╔═╡ 9c751efa-7ea4-4d1e-8ead-6ce17f029f1e
 @inline function volume_fraction(total_mass_fraction,
-								 p::SLAB_Release_Parameters)
+								 p::ReleaseParameters)
 	Mₐₑ = p.ambient_air.wmae # molar mass ambient air
 	Mₛ  = p.source.wms  # molar mass released substance
 	m   = total_mass_fraction
@@ -176,6 +180,12 @@ end
 # ╔═╡ a3361184-40ab-4374-9d1d-94a5635ae620
 md"""
 # Total Cloud Specific Heat
+
+The total cloud specific heat, $C_p$, follows a simple mixing rule per equation 41 (page 29) of the SLAB User's Guide
+
+```math
+C_p = m_{da} C_{pa} + m_{wv} C_{pwv} + m_{wd} C_{pwl} + m_{ev} C_{ps} + m_{ed} C_{psl}
+```
 """
 
 # ╔═╡ 2794e095-3884-479b-b4e6-d2d7252aaee4
@@ -184,21 +194,21 @@ md"""
 									 water_liquid_mass_fraction,
 									 vapour_mass_fraction,
 									 liquid_mass_fraction,
-									 p::SLAB_Release_Parameters)
+									 p::ReleaseParameters)
 	m_da = dry_air_mass_fraction
-	cpₐ  = p.ambient_air.cpa # dry air specific heat
+	Cp_a = p.ambient_air.cpa # dry air specific heat
 	
 	m_wv  = water_vapour_mass_fraction
-	m_wl  = water_liquid_mass_fraction
-	cp_wv = p.ambient_air.cpwv # water vapour specific heat
-	cp_wl = p.ambient_air.cpwl # water liquid specific heat
+	m_wd  = water_liquid_mass_fraction # mass fraction as droplets
+	Cp_wv = p.ambient_air.cpwv # water vapour specific heat
+	Cp_wl = p.ambient_air.cpwl # water liquid specific heat
 	
-	mₑᵥ  = vapour_mass_fraction
-	mₑₗ  = liquid_mass_fraction
-	cpₛ  = p.source.cps # released substance vapour specific heat
-	cpₛₗ = p.source.cpsl # released substance liquid specific heat
+	m_ev  = vapour_mass_fraction
+	m_ed  = liquid_mass_fraction # mass fraction as droplets
+	Cp_s  = p.source.cps # released substance vapour specific heat
+	Cp_sl = p.source.cpsl # released substance liquid specific heat
 
-	return m_da*cpₐ + m_wv*cp_wv + m_wl*cp_wl + mₑᵥ*cpₛ + mₑₗ*cpₛₗ
+	return m_da*Cp_a + m_wv*Cp_wv + m_wd*Cp_wl + m_ev*Cp_s + m_ed*Cp_sl
 end
 	
 
@@ -212,7 +222,7 @@ The transported energy is calculated from equation 3c (page 21) of the SLAB User
 E_{trn} = { {R_0 C_{p0} T_0 + E - E_0 + F_{pc} + F_t} \over {R}}
 ```
 
-where $C_p$ is the total specific heat of the plume, $F_{pc} = \int_{x_0}^x f_{pc} dx$ is the net phase change energy, and $F_t = \int_{x_0}^x f_{t} dx$ is the ned ground heat flux and 0 indicates the previous accepted integration step. The introduced variable $E$ is defined as
+where $C_p$ is the total specific heat of the plume, $F_{pc} = \int_{x_0}^x f_{pc} dx$ is the net phase change energy, and $F_t = \int_{x_0}^x f_{t} dx$ is the net ground heat flux and 0 indicates the previous accepted integration step. The introduced variable $E$ is defined as
 
 ```math
 E = R \left( 1 - m \right) C_{pa} T_a + R m C_{ps} T_s
@@ -222,18 +232,30 @@ Substituting and collecting like terms
 
 ```math
 E_{trn} = \left( 1 - m \right) C_{pa} T_a + m C_{ps} T_s + \frac{R_0}{R} 
-\left( C_{p0} T_0 - \left( 1 - m_0 \right) C_{pa} T_a - m_0 C_{ps} T_s + F_{pc} F_{t} \right)
+\left( C_{p0} T_0 - \left( 1 - m_0 \right) C_{pa} T_a - m_0 C_{ps} T_s + F_{pc} + F_{t} \right)
 ```
 
-This is used to generate the initial guess of the plume temperature and phase behaviour, which is refined using subsequent Newton iteration.
+The initial calculation of transported energy assumes there is no net phase change energy, $F_{pc} = 0$, for the purposes of calculating the plume temperature of the current integration step. Later in the subroutine the phase change energy is added only if the plume in a two phase region.
+
+The net ground heat flux is adjusted to ensure conservation of energy
+```math
+F_{te} = \frac{-C_{p0} \left( T_0 - T_a \right) |F_t|}{|F_t| + R_0 C_{p0} \left| T_0 - T_a \right|}
+```
+
+Giving a final form of the transported energy used in the SLAB `thermo` subroutine
+
+```math
+E_{trn} = \left( 1 - m \right) C_{pa} T_a + m C_{ps} T_s + \frac{R_0}{R} 
+\left( C_{p0} T_0 - \left( 1 - m_0 \right) C_{pa} T_a - m_0 C_{ps} T_s + F_{te} \right)
+```
 
 """
 
 # ╔═╡ 1f715ead-8bbe-4735-9b21-0e9e0a0666a8
 @inline function transported_energy(total_mass_fraction, 
-                                    curr::SLAB_Plume_Integrated, 
-                                    last::SLAB_Plume_State, 
-                                    p::SLAB_Release_Parameters)
+                                    curr::IntegratedStep, 
+                                    last::PlumeState, 
+                                    p::ReleaseParameters)
     m = total_mass_fraction
     R = curr.r
 
@@ -264,7 +286,33 @@ end
 md"""
 # Phase Equilibrium
 
-SLAB checks the phase of the released substance and water in the plume, and uses this to decide whether a more detailed solve of the phase partition is required. If either the released substance or ambient air is partially or completely condensed. SLAB uses Newton's method to calculate the equilibrium temperature from the energy balance, while accounting for phase changes. Otherwise the temperature of the plume is that calculated from the transported energy
+SLAB checks the phase of the released substance and water in the plume, and uses this to decide whether a more detailed solve of the phase partition is required. If either the released substance or water is partially or completely condensed SLAB uses Newton's method to calculate the equilibrium temperature from the energy balance, while accounting for phase changes. Otherwise the temperature of the plume is that calculated from the transported energy
+
+## Vapour and Liquid Enthalpies
+
+SLAB uses a linear model for the enthalpy of the vapour and liquid phases (of either the released substance or of water)
+
+```math
+H_v = H_{v0} + C_{pv} T
+```
+
+```math
+H_l = H_{l0} + C_{pl} T
+```
+
+At a suitable reference temperature (the boiling point for the released substance, 25C for water) the enthalpy change when the substance changes phase is
+
+```math
+\Delta H_{vap,REF} = H_v - H_l = H_{v0} - H_{l0} + \left( C_{pv} - C_{pl} \right) T_{REF}
+```
+
+Since $\Delta H_{vap,REF}$ and $T_{REF}$ are known (that is the supplied latent heat and reference temperature for the latent heat) this can be re-arranged to solve for $\Delta H_{vap,0}$
+
+```math
+\Delta H_{vap,0} = H_{v0} - H_{l0} = \Delta H_{vap,REF} + \left( C_{pl} - C_{pv} \right) T_{REF}
+```
+
+The calculation of the enthalpy of vapourization at the reference point is done in the `thermo` subroutine in the fortran implementation of SLAB. Since it is redundant to calculate this every time the `thermo` subroutine is called, this has been moved to the initialization of the SLAB parameters.
 """
 
 # ╔═╡ a8ade6fc-3ec6-4da4-a67b-8cd6a4bcf05a
@@ -287,7 +335,7 @@ This check is done independently for the released substance and water. If both a
 										vapour_mass_fraction,
 										water_vapour_mass_fraction,
 										dry_air_mass_fraction,
-										p::SLAB_Release_Parameters)
+										p::ReleaseParameters)
 
     Mₐ  = p.ambient_air.wma  # Molar mass dry air
     M_w = p.ambient_air.wmw  # Molar mass water
@@ -308,8 +356,8 @@ end
                                         water_vapour_mass_fraction,
                                         dry_air_mass_fraction,
                                         temperature,
-                                        last::SLAB_Plume_State, 
-                                        p::SLAB_Release_Parameters)
+                                        last::PlumeState, 
+                                        p::ReleaseParameters)
 
     if !isapprox(last.thermo.cm, last.thermo.cmev)
         return false
@@ -318,7 +366,7 @@ end
     m  = total_mass_fraction
     Mₛ  = p.source.wms    # Molar mass released substance
 
-    y₁ = _slab_psat(temperature, p.source.antoine)
+    y₁ = psat(temperature, p.source.antoine)
     y₂ = vapour_partial_pressure(m, Mₛ, vapour_mass_fraction,
 										water_vapour_mass_fraction,
 										dry_air_mass_fraction, p)
@@ -332,8 +380,8 @@ end
                                         vapour_mass_fraction,
                                         dry_air_mass_fraction,
                                         temperature,
-                                        last::SLAB_Plume_State, 
-                                        p::SLAB_Release_Parameters)
+                                        last::PlumeState, 
+                                        p::ReleaseParameters)
 
     if !isapprox(last.thermo.cmw, last.thermo.cmwv)
         return false
@@ -342,7 +390,7 @@ end
     m_w  = water_mass_fraction
     M_w = p.ambient_air.wmw  # Molar mass water
 
-    y₁ = _slab_psat(temperature, p.ambient_air.antoine)
+    y₁ = psat(temperature, p.ambient_air.antoine)
     y₂ = vapour_partial_pressure(m_w, M_w, vapour_mass_fraction,
 										water_vapour_mass_fraction,
 										dry_air_mass_fraction, p)
@@ -356,10 +404,10 @@ md"""
 
 If the released substance is not fully in the vapour phase, SLAB calculates an initial guess of the temperature change due to phase change (which is used for the subsequent Newton's method solve)
 
-Suppose, after the change in temperature from transported energy, the plume is left out of equilibrium and some quantity of source vapour condenses, from consevation of energy the temperature decreases
+Suppose, after the change in temperature from transported energy, the plume is left out of equilibrium and some quantity of source vapour condenses, the temperature will change
 
 ```math
-\Delta T = {{\Delta H_{v,s}} \over C_{p}} \left( m_{ev,t} - m_{ev} \right)
+\Delta T = {{\Delta H_{vap,0}} \over C_{p}} \left( m_{ev,t} - m_{ev} \right)
 ```
 
 Where $m_{ev,t}$ is the vapour mass fraction pre-condensation and $m_{ev}$ is the vapour mass fraction after the plume equilibrates.
@@ -397,32 +445,25 @@ m_{ev} \approx \alpha_s \frac{f(T) + f^{\prime}(T) \Delta T}{1 - f(T) - f^{\prim
 Then, substituting back into the equation for $\Delta T$
 
 ```math
-\Delta T = {{\Delta H_{v,s}} \over C_{p}} \left( m_{ev,t} - \alpha_s \frac{f + f^{\prime} \Delta T}{1 - f - f^{\prime} \Delta T} \right)
+\Delta T = {{\Delta H_{vap,0}} \over C_{p}} \left( m_{ev,t} - \alpha_s \frac{f + f^{\prime} \Delta T}{1 - f - f^{\prime} \Delta T} \right)
 ```
 
-Where $f$ and $f_{\prime}$ are calculated at $T$. This can be re-arranged to form a quadratic equation in $\Delta T$
+Where $f$ and $f^{\prime}$ are calculated at $T$. This can be re-arranged to form a quadratic equation in $\Delta T$
 
 ```math
-\left(\Delta T \right)^2 - \left( \frac{1-f}{f^{\prime}} + \frac{\Delta H_{v,s}}{C_{p}} \left(m_{ev,t} + \alpha_s \right) \right) \Delta T + \frac{\Delta H_{v,s}}{C_{p}} \left( \frac{1-f}{f^{\prime}} m_{ev,t} - \frac{f}{f^{\prime}} \alpha_s \right) = 0
+\left(\Delta T \right)^2 - \left( \frac{1-f}{f^{\prime}} + \frac{\Delta H_{vap,0}}{C_{p}} \left(m_{ev,t} + \alpha_s \right) \right) \Delta T + \frac{\Delta H_{vap,0}}{C_{p}} \left( \frac{1-f}{f^{\prime}} m_{ev,t} - \frac{f}{f^{\prime}} \alpha_s \right) = 0
 ```
 
 SLAB uses a slightly different quadratic 
 ```math
-\left(\Delta T \right)^2 - \left( \frac{1-f}{f^{\prime}} + \frac{\Delta H_{v,s}}{C_{p}} \left(m_{ev,t} + \alpha_s \right) \right) \Delta T + \frac{\Delta H_{v,s}}{C_{p}} \left( \frac{1-f}{f^{\prime}} m_{ev,t} - \frac{1}{f^{\prime}} \alpha_s \right) = 0
+\left(\Delta T \right)^2 - \left( \frac{1-f}{f^{\prime}} + \frac{\Delta H_{vap,0}}{C_{p}} \left(m_{ev,t} + \alpha_s \right) \right) \Delta T + \frac{\Delta H_{vap,0}}{C_{p}} \left( \frac{1-f}{f^{\prime}} m_{ev,t} - \frac{1}{f^{\prime}} \alpha_s \right) = 0
 ```
 
 I'm not sure if that is a typo or a further approximation. Regardless lines 2303-2309 of the original SLAB fortran code are calculating the roots of this quadratic equation.
 
-The initial guess of $\Delta T$ is clamped to be less than $\Delta T = {{\Delta H_{v,s}} \over C_{p}} \left( m_{ev,t} - m \right)$ (i.e. if the entire plume changed phase)
+The initial guess of $\Delta T$ is clamped to be greater than $\Delta T = {{\Delta H_{vap,0}} \over C_{p}} \left( m_{ev,t} - m \right)$ (i.e. if the entire plume changed phase)
 
-### Notes and Caveats
-
-Instead of using the specific latent heat, SLAB uses the enthalpy adjusted by
-
-```math
-\Delta H = \Delta H_{v,s} + C_{p,sl} T_{bp} - C_{p,s} T_{bp}
-```
-
+### A Note Regarding Partial Pressures
 If the partial pressure is above 1, SLAB uses a linear extension (instead of the normal exponential curve). This is probably for numerical stability reasons (it might otherwise give extreme initial guesses for $\Delta T$).
 
 Taking a first order Taylor expansion of $f$ around the boiling point:
@@ -436,6 +477,10 @@ But since $f(T_{bp}) = 1$ (by definition), and assuming $f$ is approximated by t
 ```math
 f(T) \approx 1 + A {{T - T_{bc}} \over {T_{bp} + C}}
 ```
+
+```math
+f^{\prime}(T) \approx \frac{A}{T_{bp} + C}
+```
 """
 
 # ╔═╡ eaa159cb-d574-476b-8efe-357c01474e41
@@ -445,7 +490,7 @@ f(T) \approx 1 + A {{T - T_{bc}} \over {T_{bp} + C}}
 											dry_air_mass_fraction,
 											temperature,
 											plume_heat_capacity,
-											p::SLAB_Release_Parameters)
+											p::ReleaseParameters)
 	# inputs, in the notation used in the SLAB User's Guide
 	m = total_mass_fraction
 	m_ev = vapour_mass_fraction
@@ -458,22 +503,21 @@ f(T) \approx 1 + A {{T - T_{bc}} \over {T_{bp} + C}}
 	Tbp = p.source.tbp
 	Cₚₛ = p.source.cps
 	Cₚₛₗ= p.source.cpsl
-	ΔHᵥ = p.source.dhe
+	ΔH  = p.source.dhe0
 	Mₛ  = p.source.wms
 	M_w = p.ambient_air.wmw
 	Mₐ  = p.ambient_air.wma
 
 	# vapour pressure and its derivative
-	f  = _slab_psat(temperature, p.source.antoine)
-	f′ = _slab_∂psat_∂T(temperature, p.source.antoine)
+	f  = psat(temperature, p.source.antoine)
+	f′ = ∂psat_∂T(temperature, p.source.antoine)
 	if f > 1
 		A, C = p.source.antoine.A, p.source.antoine.C
 		f = 1 + A*(T - Tbp)/(Tbp + C)
 		f′ = A/(Tbp + C)
 	end
 
-	# enthalpy and dilution parameter (αₛ)
-	ΔH = ΔHᵥ + Tbp*(Cₚₛₗ - Cₚₛ)
+	# dilution parameter (αₛ)
 	αₛ = Mₛ * ( m_da/Mₐ + m_wv/M_w)
 	
 	# quadratic equation ΔT² - bΔT + c = 0
@@ -493,9 +537,9 @@ md"""
 
 # ╔═╡ 1f0c08f7-2651-4832-8e8a-6af6fcb70554
 function plume_thermodynamics(x, 
-                              curr::SLAB_Plume_Integrated, 
-                              last::SLAB_Plume_State, 
-                              p::SLAB_Release_Parameters)
+                              curr::IntegratedStep, 
+                              last::PlumeState, 
+                              p::ReleaseParameters)
 	# calculate the mass fractions and volume fraction of the plume
     cm = total_mass_fraction(x, curr, p)
     cv = volume_fraction(cm,p)
@@ -520,7 +564,7 @@ function plume_thermodynamics(x,
 	rho = zero(eltype(cm))
 	phase = nothing
 
-    return SLAB_Thermo_State(cm,cv,cmw,cmda,cmwv,cmwd,cmev,cmed,cp,t,rho,phase,etrn)
+    return ThermodynamicState(cm,cv,cmw,cmda,cmwv,cmwd,cmev,cmed,cp,t,rho,phase,etrn)
 end
 
 # ╔═╡ 00000000-0000-0000-0000-000000000001

@@ -1,10 +1,9 @@
-import GasDispersion.slab: SLAB_Release_Parameters, SLAB_Plume_Integrated, SLAB_Thermo_State, SLAB_Plume_State
-import GasDispersion.slab: SLAB_Release_Source, SLAB_Release_Ambient_Air, SLAB_Antoine
-import GasDispersion.slab: _slab_psat
+import GasDispersion.slab: ReleaseParameters, IntegratedStep, ThermodynamicState, PlumeState
+import GasDispersion.slab: Source, Air, Antoine
 import GasDispersion.slab: plume_thermodynamics
 import GasDispersion.slab: total_mass_fraction, vapour_mass_fraction, water_mass_fraction, water_vapour_mass_fraction, dry_air_mass_fraction, volume_fraction
 import GasDispersion.slab: total_specific_heat, transported_energy
-import GasDispersion.slab: vapour_partial_pressure, vapour_check_water, vapour_check_substance, vapour_phase_initial_guess
+import GasDispersion.slab: psat, vapour_partial_pressure, vapour_check_water, vapour_check_substance, vapour_phase_initial_guess
 
 include("../testutils/trace.jl")
 
@@ -54,15 +53,14 @@ const cpwl = 4178.
         tbp = rls_params.rgp.tbp
         dhe = rls_params.rgp.dhe
 
-        release_antoine = SLAB_Antoine(rls_params.rgp.spa, rls_params.rgp.spb, rls_params.rgp.spc)
-        water_antoine = SLAB_Antoine(spaw, spbw, 0.0)
-        source = SLAB_Release_Source(bse, qs, wms, cps, cpsl, ts, tbp, dhe, release_antoine)
-        ambient_air = SLAB_Release_Ambient_Air(wmae, wma, wmw, cmwa, cpaa, cpa, cpwv, cpwl, ta, water_antoine)
-        p = SLAB_Release_Parameters(source, ambient_air)
-        curr = SLAB_Plume_Integrated(r,bbv,bv,g,gw,zc,qint,sft,sfu,sfy,sfz)
-        last = SLAB_Plume_State(
-            SLAB_Plume_Integrated(r0,bbv0,bv0,g0,gw0,zc0,qint0,sft0,sfu0,sfy0,sfz0),
-            SLAB_Thermo_State(cm0,0.0,cmw0,1.0-cm0-cmw0,cmwv0,cmw0-cmwv0,cmev0,cm0-cmev0,cp0,t0,0.0,nothing,0.0)
+        release_antoine = Antoine(rls_params.rgp.spa, rls_params.rgp.spb, rls_params.rgp.spc)
+        source = Source(bse, qs, wms, cps, cpsl, ts, tbp, dhe, release_antoine)
+        ambient_air = Air(cmwa, ta)
+        p = ReleaseParameters(source, ambient_air)
+        curr = IntegratedStep(r,bbv,bv,g,gw,zc,qint,sft,sfu,sfy,sfz)
+        last = PlumeState(
+            IntegratedStep(r0,bbv0,bv0,g0,gw0,zc0,qint0,sft0,sfu0,sfy0,sfz0),
+            ThermodynamicState(cm0,0.0,cmw0,1.0-cm0-cmw0,cmwv0,cmw0-cmwv0,cmev0,cm0-cmev0,cp0,t0,0.0,nothing,0.0)
         )
 
         new_thermo = plume_thermodynamics(xn, curr, last, p)
@@ -100,9 +98,9 @@ const cpwl = 4178.
         # testing initial phase check
         initial_phase_check = call[:initial_phase_check]
         sub = p.source.antoine
-        @test _slab_psat(T, sub) ≈ initial_phase_check.fft
+        @test psat(T, sub) ≈ initial_phase_check.fft
         wtr = p.ambient_air.antoine
-        @test _slab_psat(T, wtr) ≈ initial_phase_check.ggt
+        @test psat(T, wtr) ≈ initial_phase_check.ggt
 
         @test vapour_partial_pressure(cm, wms, cmev, cmwv, cmda, p) ≈ initial_phase_check.pe
         @test vapour_partial_pressure(cmw, wmw, cmev, cmwv, cmda, p) ≈ initial_phase_check.pw
