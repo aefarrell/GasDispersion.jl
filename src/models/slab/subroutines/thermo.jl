@@ -61,9 +61,6 @@ function _slab_sub_thermo(p::SLAB_Params,idpf,xn,timn,rmi,t0,cmev0,cm0,cmw0,cmwv
     cmwd = cmw-cmwv
     cmed = cm-cmev
 
-    # remove when done testing
-    checkpoint!(trace_log, :concentrations, (; cm, cv, cmw, cmda, cmwvt, cmevt, cmwv, cmev, cmwd, cmed))
-
     dhe0 = dhe + tbp*(cpsl-cps)
     dhw0 = dhw + 298.2*(cpwl-cpwv)
 
@@ -77,9 +74,6 @@ function _slab_sub_thermo(p::SLAB_Params,idpf,xn,timn,rmi,t0,cmev0,cm0,cmw0,cmwv
 
     etrn = (1 - cm)*cpaa*ta + cm*cps*ts + (r0/r)*(cp0*t0-(1 - cm0)*cpaa*ta-cm0*cps*ts + sfte)
     t = etrn/_cp
-
-    # remove when done testing
-    checkpoint!(trace_log, :transported_energy, (; dhe0, dhw0, _cp, sfte, etrn, t))
 
     alfm = wmae*(cmda/wma + cmwv/wmw + cmev/wms)
     fft = exp(spa-spb/(t+spc))
@@ -100,9 +94,6 @@ function _slab_sub_thermo(p::SLAB_Params,idpf,xn,timn,rmi,t0,cmev0,cm0,cmw0,cmwv
             iw = 1
         end
     end
-
-    #remove when done testing
-    checkpoint!(trace_log, :initial_phase_check, (; fft, ggt, pw, pe, ie, iw))
 
     if (ie+iw) == 2
         #go to 70
@@ -127,9 +118,6 @@ function _slab_sub_thermo(p::SLAB_Params,idpf,xn,timn,rmi,t0,cmev0,cm0,cmw0,cmwv
             t = t + dlti
             fft = exp(spa - spb/(t+spc))
             ggt = exp(spaw - spbw/t)
-
-            #remove when done testing
-            checkpoint!(trace_log, :vapour_temperature_initial, (; dhe0, dlti_, dltm))
         end
 
         #5
@@ -141,6 +129,10 @@ function _slab_sub_thermo(p::SLAB_Params,idpf,xn,timn,rmi,t0,cmev0,cm0,cmw0,cmwv
             cmwvs = cmwv
             cmevs = cmev
             icyc = 0
+
+            # remove when done testing
+            cmwv_start = cmwvs
+            cmev_start = cmevs
 
             #10 do 30 i=1,15
             for i in 1:15
@@ -164,7 +156,7 @@ function _slab_sub_thermo(p::SLAB_Params,idpf,xn,timn,rmi,t0,cmev0,cm0,cmw0,cmwv
                     cmevs = cm
                     cmevspr = 0.0
                 end
-            
+
                 #20
                 if iw == 0
                     cmevm = min(cmevs,cm)
@@ -186,7 +178,7 @@ function _slab_sub_thermo(p::SLAB_Params,idpf,xn,timn,rmi,t0,cmev0,cm0,cmw0,cmwv
                     cmwvs = cmw
                     cmwvspr = 0.0
                 end
-            
+                
                 cmwvm = min(cmwvs,cmw)
                 cmevm = min(cmevs,cm)
             
@@ -206,13 +198,16 @@ function _slab_sub_thermo(p::SLAB_Params,idpf,xn,timn,rmi,t0,cmev0,cm0,cmw0,cmwv
             
                 fft = exp(spa-spb/(tstr+spc))
                 ggt = exp(spaw-spbw/tstr)
-            
+
                 if dtstr < 0.001
                     #go to 40
                     break
                 end
             #30 continue
             end
+            
+            #remove when done testing
+            checkpoint!(trace_log, :newton_loop, (; t, irep, cmwv_start, cmev_start, cmevt, cmwvt, etrn, cmda, cm, cmw, ie, iw, tstr, cmwvs, cmevs))
             
             #40
             cmwvm = min(cmwvs,cmw)

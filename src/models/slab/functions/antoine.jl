@@ -20,8 +20,16 @@ end
 function ∂psat_∂T(T, antoine::Antoine)
     # calculates the derivative of the saturation vapor pressure of water
     # with respect to temperature at temperature T using the Antoine equation
-    A = antoine.A
     B = antoine.B
     C = antoine.C
     return psat(T, antoine) * B / (T + C)^2
+end
+
+function inv_psat(p, antoine::Antoine)
+    # calculates the temperature at which the saturation vapor pressure
+    # is equal to p using the inverse of the Antoine equation
+    A = antoine.A
+    B = antoine.B
+    C = antoine.C
+    return B / (A - log(p)) - C
 end

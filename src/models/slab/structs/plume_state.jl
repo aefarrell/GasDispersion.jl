@@ -1,6 +1,6 @@
 abstract type VLEPhase end
-struct All_Vapour <: VLEPhase end
-struct Two_Phase <: VLEPhase end
+struct AllVapour <: VLEPhase end
+struct TwoPhase <: VLEPhase end
 
 
 struct IntegratedStep{T}
