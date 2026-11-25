@@ -533,6 +533,83 @@ end
     return y₁ > y₂ ? AllVapour() : TwoPhase()
 end
 
+# ╔═╡ 6123c60e-aee3-474c-9607-f7484e131e66
+md"""
+## Phase Consistency Checks
+
+After solving the energy balance for a set of temperatures and vapour mass fractions, the SLAB thermo subroutine checks to ensure that the vapour mass fractions are consistent with the phase behaviour, i.e. if the plume state has transitioned from a two phase mixture to an all vapour mixture in one substance (either the released substance or water) and the other substance was in a two phase mixture, then the entire solve is reset and run again.
+
+These phase consistency helper functions calculate the new set of vapour mass fractions for the given temperature and check that the solution is consistent with the expected phase behaviour. If not the flag `is_converged` is set to `false`.
+"""
+
+# ╔═╡ 31c903a8-789a-4879-bd16-5ea1b94daf03
+@inline function initial_consistency(total_mass_fraction,
+					vapour_mass_fraction,
+					total_water_mass_fraction,
+					water_vapour_mass_fraction,
+					dry_air_mass_fraction,
+					temperature,
+					initial_phases::PlumePhaseState,
+					p::ReleaseParameters)
+
+	m = total_mass_fraction
+	m_ev = vapour_mass_fraction
+	m_w = total_water_mass_fraction
+	m_wv = water_vapour_mass_fraction
+	m_da = dry_air_mass_fraction
+	T = temperature
+
+    Mₐ  = p.ambient_air.wma  # Molar mass dry air
+    M_w = p.ambient_air.wmw  # Molar mass water
+    Mₛ  = p.source.wms       # Molar mass released substance
+
+	release = initial_phases.release
+	water = initial_phases.water
+	
+	# dilution factor α
+	m_evₘ = clamp(m_ev, zero(m), m)
+	m_wvₘ = clamp(m_wv, zero(m_w), m_w)
+	α = m_da/Mₐ + m_wvₘ/M_w + m_evₘ/Mₛ
+
+	# source phase consistency
+	is_converged = true
+	if isa(release, AllVapour)
+		m_ev = m
+	else
+		f = psat(T, p.source.antoine)
+		m_evₛ = α*Mₛ*f
+		if m_evₛ > m
+			m_ev = m
+			release = AllVapour()
+			if isa(water, TwoPhase)
+				is_converged = false
+			end
+		else
+			m_ev = m_evₛ
+		end
+	end
+
+	# water phase consistency
+	if isa(water, AllVapour)
+		m_wv = m_w
+	else
+		g = psat(T, p.ambient_air.antoine)
+		m_wvₛ = α*M_w*g
+		if m_wvₛ > m_w
+			m_wv = m_w
+			water = AllVapour()
+			if isa(release, TwoPhase)
+				is_converged = false
+			end
+		else
+			m_wv = m_wvₛ
+		end
+	end
+	
+	final_phase = PlumePhaseState(release,water)
+	return m_ev, m_wv, final_phase, is_converged
+end
+
 # ╔═╡ cc30f37c-cb46-482c-a958-e5bdb169197c
 md"""
 ## Phase Equilibrium Temperature Initial Guess
@@ -594,20 +671,23 @@ f(T) \approx 1 + f^{\prime}(T_{bp}) (T - T_{bp})
 """
 
 # ╔═╡ eaa159cb-d574-476b-8efe-357c01474e41
-@inline function vapour_phase_initial_guess(total_mass_fraction,
+@inline function temperature_initial_guess(total_mass_fraction,
 					vapour_mass_fraction,
-					water_mass_fraction,
+					total_water_mass_fraction,
+					water_vapour_mass_fraction,
 					dry_air_mass_fraction,
 					temperature,
-					plume_heat_capacity,
 					p::ReleaseParameters)
 	# inputs, in the notation used in the SLAB User's Guide
 	m = total_mass_fraction
 	m_ev = vapour_mass_fraction
-	m_wv = water_mass_fraction
+	m_w = total_water_mass_fraction
+	m_wv = water_vapour_mass_fraction
 	m_da = dry_air_mass_fraction
 	T = temperature
-	Cₚ = plume_heat_capacity
+
+	# plume heat capacity
+	Cₚ = total_specific_heat(m_da,m_wv,m_w-m_wv,m_ev,m-m_ev,p)
 
 	# relevant parameters
 	Tbp = p.source.tbp
@@ -643,20 +723,17 @@ md"""
 
 """
 
-# ╔═╡ 14dba171-61a0-4bcb-9223-bcc8f4fe948a
-
-
-# ╔═╡ f26ad52a-017c-439c-8535-fca37bf000e1
-@inline function phase_equilibrium_solve(transported_energy,
+# ╔═╡ 0fab0d71-a212-43ea-9f7c-7c5519ce99c9
+@inline function temperature_newton_solve(initial_guess,
+					phase::PlumePhaseState,
+					transported_energy,
 					total_mass_fraction,
 					transported_vapour_mass_fraction,
 					total_water_mass_fraction,
 					transported_water_vapour_mass_fraction,
 					dry_air_mass_fraction,
-					initial_temperature,
-					phase_check,
 					p::ReleaseParameters;
-					max_iterations=15, abs_error=0.001)
+					max_iterations, abs_error)
 
 	# mass fractions, these are constants
 	m = total_mass_fraction
@@ -680,21 +757,17 @@ md"""
 	m_evₘ = clamp(m_evₜ, zero(m), m)
 	m_wv  = m_wvₜ
 	m_wvₘ = clamp(m_wvₜ, zero(m_w), m_w)
-	Tᵢ₊₁  = Tᵢ = initial_temperature
-
-	release_phase = phase_check.release
-	water_phase = phase_check.water
-	is_converged = true
+	Tᵢ₊₁  = Tᵢ = initial_guess
 
 	# Newton's method iteration
 	for i in 1:max_iterations
 		# calculate a new set of concentrations from the old temperature
-		m_ev, m_ev′ = mv_∂mv(release_phase, m, m_wvₘ, m_da, Tᵢ,
+		m_ev, m_ev′ = mv_∂mv(phase.release, m, m_wvₘ, m_da, Tᵢ,
 							 p.source.wms, p.ambient_air.wmw,
 							 p.ambient_air.wma, p.source.antoine)
 		m_evₘ = clamp(m_ev, zero(m), m)
 
-		m_wv, m_wv′ = mv_∂mv(water_phase, m_w, m_evₘ, m_da, Tᵢ,
+		m_wv, m_wv′ = mv_∂mv(phase.water, m_w, m_evₘ, m_da, Tᵢ,
 							 p.ambient_air.wmw, p.source.wms,
 							 p.ambient_air.wma, p.ambient_air.antoine)
 		m_wvₘ = clamp(m_wv, zero(m_w), m_w)
@@ -718,9 +791,58 @@ md"""
 		end
 	end
 
-	# phase consistency checks
+	return Tᵢ₊₁, m_ev, m_wv
+end
+
+# ╔═╡ f26ad52a-017c-439c-8535-fca37bf000e1
+@inline function phase_equilibrium_solve(phase::PlumePhaseState,
+					transported_energy,
+					total_mass_fraction,
+					transported_vapour_mass_fraction,
+					total_water_mass_fraction,
+					transported_water_vapour_mass_fraction,
+					dry_air_mass_fraction,
+					initial_temperature,
+					p::ReleaseParameters;
+					max_iterations=15, abs_error=0.001)
 	
-	return Tᵢ₊₁, m_ev, m_wv, is_converged
+	# mass fractions, these are constants
+	m = total_mass_fraction
+	m_evₜ = transported_vapour_mass_fraction
+	m_w = total_water_mass_fraction
+	m_wvₜ = transported_water_vapour_mass_fraction
+	m_da = dry_air_mass_fraction
+
+	# thermal properties of the plume, these are constants
+	Eₜᵣₙ = transported_energy
+	ΔHₑ = p.source.dhe0
+	ΔH_w= p.ambient_air.dhw0
+	T₀ = initial_temperature
+
+	# Newton's method to solve the energy balance
+	T, m_ev, m_wv = temperature_newton_solve(T₀,phase,Eₜᵣₙ,m,m_evₜ,m_w,m_wvₜ,m_da,p;
+					max_iterations=max_iterations,abs_error=abs_error)
+
+	# final consistency checks
+	m_ev, m_wv, final_phase, conv_1 = initial_consistency(m,m_ev,m_w,m_wv,m_da,T,
+					phase, p)
+	
+	Cₚ = total_specific_heat(m_da,m_wv,m_w-m_wv,m_ev,m-m_ev,p)
+	T = (Eₜᵣₙ + ΔHₑ*(m_evₜ - m_ev) + ΔH_w*(m_wvₜ - m_wv))/Cₚ
+
+	is_converged = conv_1
+	
+	return T, m_ev, m_wv, final_phase, is_converged
+end
+
+# ╔═╡ 73ad5ad5-d6e6-4f35-9a31-9d77b17aa981
+md"""
+# Plume Density
+"""
+
+# ╔═╡ c4d85963-d0b1-4331-8899-4260e188f5ca
+@inline function plume_density(m_da,m_wv,m_wd,m_ev,m_ed,T,p)
+	return zero(m_da)
 end
 
 # ╔═╡ 02f18a27-7032-4d09-8820-3641f31c70ce
@@ -728,48 +850,108 @@ md"""
 # Final Subroutines
 """
 
+# ╔═╡ 788e97da-9833-431e-b4c5-9d02bbc4b1d4
+function phase_convergence(phase::PlumePhaseState{AllVapour,AllVapour},
+					transported_energy,
+					total_mass_fraction,
+					transported_vapour_mass_fraction,
+					total_water_mass_fraction,
+					transported_water_vapour_mass_fraction,
+					dry_air_mass_fraction,
+					initial_temperature,
+					p::ReleaseParameters;
+					max_iterations=15, abs_error=0.001)
+
+	m = total_mass_fraction
+	cv = volume_fraction(m,p)
+	m_w = total_water_mass_fraction
+	m_da = dry_air_mass_fraction
+	m_wv = transported_water_vapour_mass_fraction
+	m_wd = m_w-m_wv
+	m_ev = transported_vapour_mass_fraction
+	m_ed = m - m_ev
+	Cₚ = total_specific_heat(m_da,m_wv,m_wd,m_ev,m_ed,p)
+	T = initial_temperature
+	ρ = plume_density(m_da,m_wv,m_wd,m_ev,m_ed,T,p)
+	Eₜᵣₙ = transported_energy
+
+	return ThermodynamicState(m,cv,m_w,m_da,m_wv,m_wd,m_ev,m_ed,Cₚ,T,ρ,phase,Eₜᵣₙ)
+	
+end
+
+# ╔═╡ efe47ac7-6db4-4169-a369-2a8d8f3b8dc0
+function phase_convergence(phase::PlumePhaseState,
+					transported_energy,
+					total_mass_fraction,
+					transported_vapour_mass_fraction,
+					total_water_mass_fraction,
+					transported_water_vapour_mass_fraction,
+					dry_air_mass_fraction,
+					initial_temperature,
+					p::ReleaseParameters;
+					max_iterations=15, abs_error=0.001)
+	
+	m = total_mass_fraction
+	m_evₜ = transported_vapour_mass_fraction
+	m_w = total_water_mass_fraction
+	m_wvₜ = transported_water_vapour_mass_fraction
+	m_da = dry_air_mass_fraction
+
+	Eₜᵣₙ = transported_energy
+	
+	# initial temperature guess
+	T₀ = initial_temperature
+	if isa(phase.release, TwoPhase)
+		# use the two phase initial guess
+		ΔT = temperature_initial_guess(m,m_evₜ,m_w,m_wvₜ,m_da,T₀,p)
+		T₀ = T₀ + ΔT
+	end
+
+	# first attempt at temperature solve
+	T, m_ev, m_wv, final_phase, is_converged = phase_equilibrium_solve(phase,
+					Eₜᵣₙ,m,m_evₜ,m_w,m_wvₜ,m_da,T₀,p;)
+
+	if !is_converged
+		# try one more time
+		# to implement later
+	end
+
+	cv = volume_fraction(m,p)
+	m_ed = m - m_ev
+	m_wd = m_w - m_wv
+	Cₚ = total_specific_heat(m_da,m_wv,m_wd,m_ev,m_ed,p)
+	ρ = plume_density(m_da,m_wv,m_wd,m_ev,m_ed,T,p)
+	
+	return ThermodynamicState(m,cv,m_w,m_da,m_wv,m_wd,m_ev,m_ed,Cₚ,T,ρ,
+					final_phase,Eₜᵣₙ)
+end
+
 # ╔═╡ 1f0c08f7-2651-4832-8e8a-6af6fcb70554
 function plume_thermodynamics(x, 
                     curr::IntegratedStep, 
                     last::PlumeState, 
                     p::ReleaseParameters)
-	# calculate the mass fractions and volume fraction of the plume
-    cm = total_mass_fraction(x, curr, p)
-    cv = volume_fraction(cm,p)
-    cmw = water_mass_fraction(cm, p)
-    cmda = dry_air_mass_fraction(cm, p)
+	# calculate the mass fractions of the plume
+    m = total_mass_fraction(x, curr, p)
+    m_w = water_mass_fraction(m, p)
+    m_da = dry_air_mass_fraction(m, p)
 
     # vapour phase concentrations from transport and dilution of the plume
-    cmwvt = transported_water_vapour_mass_fraction(cmw, curr, last)
-    cmevt = transported_vapour_mass_fraction(cm, curr, last)
-
-	# initial guess for heat capacity
-	cp = total_specific_heat(cmda,cmwvt,cmw-cmwvt,cmevt,cm-cmevt,p)
-    
+    m_wvₜ = transported_water_vapour_mass_fraction(m_w, curr, last)
+    m_evₜ = transported_vapour_mass_fraction(m, curr, last)
+   
     # temperature from transported energy
-    etrn = transported_energy(cm, curr, last, p)
-    T = etrn/last.thermo.cp
+    Eₜᵣₙ = transported_energy(m, curr, last, p)
+    Cₚ = total_specific_heat(m_da,m_wvₜ,m_w-m_wvₜ,m_evₜ,m-m_evₜ,p)
+    T = Eₜᵣₙ/Cₚ
 
     # check for two phase mixture
-    release_phase = vapour_check_substance(cm, cmevt, cmwvt, cmda, T, last, p)
-    water_phase = vapour_check_water(cmw, cmevt, cmwvt, cmda, T, last, p)
+    release_phase = vapour_check_substance(m, m_evₜ, m_wvₜ, m_da, T, last, p)
+    water_phase = vapour_check_water(m_w, m_evₜ, m_wvₜ, m_da, T, last, p)
+    phase = PlumePhaseState(release_phase,water_phase)
 
-    if (release_phase == AllVapour()) && (water_phase == AllVapour())
-        cmwv = cmwvt
-    	cmwd = cmw - cmwv
-    	cmev = cmevt
-    	cmed = cm - cmev
-    else
-        # phase equilibrium calculations go here
-    	cmwv = cmwvt
-    	cmwd = cmw - cmwv
-    	cmev = cmevt
-    	cmed = cm - cmev
-    end
-	rho = zero(eltype(cm))
-	phase = (;release=release_phase, water=water_phase)
+    return phase_convergence(phase,Eₜᵣₙ,m,m_evₜ,m_w,m_wvₜ,m_da,T,p;)
 
-    return ThermodynamicState(cm,cv,cmw,cmda,cmwv,cmwd,cmev,cmed,cp,T,rho,phase,etrn)
 end
 
 # ╔═╡ 00000000-0000-0000-0000-000000000001
@@ -820,12 +1002,18 @@ project_hash = "71853c6197a6a7f222db0f1978c7cb232b87c5ee"
 # ╠═bc0b92ec-4112-4cff-badf-2ffd1909244a
 # ╠═4f00285b-9609-4a26-8af5-11abf30998ed
 # ╠═d23524d9-5e6b-4157-9898-3760853b2b8f
+# ╟─6123c60e-aee3-474c-9607-f7484e131e66
+# ╠═31c903a8-789a-4879-bd16-5ea1b94daf03
 # ╟─cc30f37c-cb46-482c-a958-e5bdb169197c
 # ╠═eaa159cb-d574-476b-8efe-357c01474e41
 # ╠═ea6654ef-4fac-49da-9981-397239907333
-# ╠═14dba171-61a0-4bcb-9223-bcc8f4fe948a
+# ╠═0fab0d71-a212-43ea-9f7c-7c5519ce99c9
 # ╠═f26ad52a-017c-439c-8535-fca37bf000e1
+# ╠═73ad5ad5-d6e6-4f35-9a31-9d77b17aa981
+# ╠═c4d85963-d0b1-4331-8899-4260e188f5ca
 # ╟─02f18a27-7032-4d09-8820-3641f31c70ce
+# ╠═788e97da-9833-431e-b4c5-9d02bbc4b1d4
+# ╠═efe47ac7-6db4-4169-a369-2a8d8f3b8dc0
 # ╠═1f0c08f7-2651-4832-8e8a-6af6fcb70554
 # ╟─00000000-0000-0000-0000-000000000001
 # ╟─00000000-0000-0000-0000-000000000002

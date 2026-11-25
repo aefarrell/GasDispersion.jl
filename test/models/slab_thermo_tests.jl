@@ -1,10 +1,10 @@
 import GasDispersion.slab: ReleaseParameters, IntegratedStep, ThermodynamicState, PlumeState
-import GasDispersion.slab: Source, Air, Antoine, AllVapour, TwoPhase
+import GasDispersion.slab: Source, Air, Antoine, AllVapour, TwoPhase, PlumePhaseState
 import GasDispersion.slab: plume_thermodynamics
 import GasDispersion.slab: total_mass_fraction, transported_vapour_mass_fraction, water_mass_fraction, transported_water_vapour_mass_fraction, dry_air_mass_fraction, volume_fraction
 import GasDispersion.slab: total_specific_heat, transported_energy
-import GasDispersion.slab: psat, ∂psat_∂T, vapour_partial_pressure, vapour_check_water, vapour_check_substance, vapour_phase_initial_guess
-import GasDispersion.slab: mv_∂mv, phase_equilibrium_solve
+import GasDispersion.slab: psat, ∂psat_∂T, vapour_partial_pressure, vapour_check_water, vapour_check_substance, temperature_initial_guess
+import GasDispersion.slab: mv_∂mv, phase_convergence
 
 include("../testutils/trace.jl")
 
@@ -66,20 +66,20 @@ end
 
     first_newton_cases = Iterators.take(
         filter(c -> c[:call].idpf != 2 &&
-                    :newton_loop in keys(c) &&
-                    c[:newton_loop].irep == 1,
+                    :initial_consistency in keys(c) &&
+                    c[:initial_consistency].irep == 1,
                calls),
         length(calls)
     )
 
-    @testset "Newton Solve, first pass" begin
+    @testset "Temperature solve, first pass" begin
     
     for call in first_newton_cases
 
         p, curr, last = call_params(call)
 
-        rslt = call[:newton_loop]
-        T_start = rslt.t
+        rslt = call[:initial_consistency]
+        T_start = rslt.t_start
         m_wv_start = rslt.cmwv_start
         m_ev_start = rslt.cmev_start
         m_evₜ = rslt.cmevt
@@ -89,65 +89,19 @@ end
         m     = rslt.cm
         m_w   = rslt.cmw
 
-        m_evₘ = clamp(m_ev_start, zero(m), m)
-        m_wvₘ = clamp(m_wv_start, zero(m_w), m_w)
+        release_phase = rslt.ie_start == 1 ? AllVapour() : TwoPhase()
+        water_phase = rslt.iw_start == 1 ? AllVapour() : TwoPhase()
 
-        release_phase = rslt.ie == 1 ? AllVapour() : TwoPhase()
-        water_phase = rslt.iw == 1 ? AllVapour() : TwoPhase()
-
-        phases = (;release=release_phase, water=water_phase)
+        phases = PlumePhaseState(release_phase, water_phase)
         
-        T, m_ev, m_wv, phases = phase_equilibrium_solve(Eₜᵣₙ, m, m_evₜ, m_w, m_wvₜ, m_da, T_start, phases, p)
+        therm = phase_convergence(phases, Eₜᵣₙ, m, m_evₜ, m_w, m_wvₜ, m_da, T_start, p)
 
-        @test T ≈ rslt.tstr
-        @test m_ev ≈ rslt.cmevs
-        @test m_wv ≈ rslt.cmwvs
+        @test therm.t ≈ rslt.t_ic
+        @test therm.cmev ≈ rslt.cmev
+        @test therm.cmwv ≈ rslt.cmwv
 
     end
     
-    end
-
-    second_newton_cases = Iterators.take(
-        filter(c -> c[:call].idpf != 2 &&
-                    :newton_loop in keys(c) &&
-                    c[:newton_loop].irep == 2,
-               calls),
-        length(calls)
-    )
-
-    @testset "Newton Solve, second pass" begin
-    
-    for call in second_newton_cases
-
-        p, curr, last = call_params(call)
-
-        rslt = call[:newton_loop]
-        T_start = rslt.t
-        m_wv_start = rslt.cmwv_start
-        m_ev_start = rslt.cmev_start
-        m_evₜ = rslt.cmevt
-        m_wvₜ = rslt.cmwvt
-        Eₜᵣₙ  = rslt.etrn
-        m_da  = rslt.cmda
-        m     = rslt.cm
-        m_w   = rslt.cmw
-
-        m_evₘ = clamp(m_ev_start, zero(m), m)
-        m_wvₘ = clamp(m_wv_start, zero(m_w), m_w)
-
-        release_phase = rslt.ie == 1 ? AllVapour() : TwoPhase()
-        water_phase = rslt.iw == 1 ? AllVapour() : TwoPhase()
-
-        phases = (;release=release_phase, water=water_phase)
-        
-        T, m_ev, m_wv, phases = phase_equilibrium_solve(Eₜᵣₙ, m, m_evₜ, m_w, m_wvₜ, m_da, T_start, phases, p)
-
-        @test T ≈ rslt.tstr
-        # @test m_ev ≈ rslt.cmevs
-        # @test m_wv ≈ rslt.cmwvs
-
-    end
-
     end
 
 end

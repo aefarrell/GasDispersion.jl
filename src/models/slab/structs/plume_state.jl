@@ -2,6 +2,10 @@ abstract type VLEPhase end
 struct AllVapour <: VLEPhase end
 struct TwoPhase <: VLEPhase end
 
+struct PlumePhaseState{R,W}
+    release::R
+    water::W
+end
 
 struct IntegratedStep{T}
 # the integrated state variables defined in section 2.4 of the SLAB User's Guide
