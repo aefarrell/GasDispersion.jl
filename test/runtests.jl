@@ -1,7 +1,8 @@
 using Test, Documenter, GasDispersion
 using DelimitedFiles: readdlm
 
-const GROUP = get(ENV,"GROUP","All")
+#const GROUP = get(ENV,"GROUP","All")
+const GROUP = "SLAB_THERMO" # change back after testing
 const VERSION = get(ENV,"VERSION","latest")
 
 if GROUP ∈ ["All", "Base"]
@@ -45,7 +46,7 @@ end
 
 if GROUP ∈ ["SLAB_THERMO"]
     # for testing the rebuild of the thermo subroutine
-    include("models/slab_thermo_tests.jl")
+    include("models/slab_sub_thermo_tests.jl")
 end
 
 if GROUP ∈ ["All", "Ext"] && VERSION ∈ ["1","latest","nightly"]

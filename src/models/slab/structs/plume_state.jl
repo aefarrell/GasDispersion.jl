@@ -2,7 +2,7 @@ abstract type VLEPhase end
 struct AllVapour <: VLEPhase end
 struct TwoPhase <: VLEPhase end
 
-struct PlumePhaseState{R,W}
+struct MixturePhase{R,W}
     release::R
     water::W
 end

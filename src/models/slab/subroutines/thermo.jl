@@ -1,17 +1,8 @@
 include("new_thermo.jl")
 
-# this is for tracing the internal state for unit testing
-# take this out when done refactoring thermo
-include("../../../../test/testutils/trace.jl")
-
 # Legacy thermodynamic subroutine from SLAB model, converted to Julia
 function _slab_sub_thermo(p::SLAB_Params,idpf,xn,timn,rmi,t0,cmev0,cm0,cmw0,cmwv0,cp0,
                           r,r0,sft,bse)
-
-    # this is for tracing the internal state for unit testing
-    # take this out when done refactoring thermo
-    trace_log = ACTIVE_TRACE[]
-    checkpoint!(trace_log, :call, (;p,idpf,xn,timn,rmi,t0,cmev0,cm0,cmw0,cmwv0,cp0,r,r0,sft,bse))
 
     # unpacking parameters
     qs = p.spl.qs
@@ -98,8 +89,6 @@ function _slab_sub_thermo(p::SLAB_Params,idpf,xn,timn,rmi,t0,cmev0,cm0,cmw0,cmwv
     if (ie+iw) == 2
         #go to 70
     else
-        t_start = t
-
         if ie == 1
             #go to 5
         else
@@ -131,13 +120,6 @@ function _slab_sub_thermo(p::SLAB_Params,idpf,xn,timn,rmi,t0,cmev0,cm0,cmw0,cmwv
             cmwvs = cmwv
             cmevs = cmev
             icyc = 0
-
-            # remove when done testing
-            cmwv_start = cmwvs
-            cmev_start = cmevs
-            t_to_newton = t
-            ie_start = ie
-            iw_start = iw
 
             #10 do 30 i=1,15
             for i in 1:15
@@ -210,11 +192,6 @@ function _slab_sub_thermo(p::SLAB_Params,idpf,xn,timn,rmi,t0,cmev0,cm0,cmw0,cmwv
                 end
             #30 continue
             end
-            
-            # remove when done testing
-            cmev_newton = cmevs
-            cmwv_newton = cmwvs
-            t_newton = tstr
 
             #40
             cmwvm = min(cmwvs,cmw)
@@ -228,7 +205,6 @@ function _slab_sub_thermo(p::SLAB_Params,idpf,xn,timn,rmi,t0,cmev0,cm0,cmw0,cmwv
                 if cmevs > cm
                     cmev = cm
                     ie = 1
-                    
                     if iw == 0
                         icyc = 1
                     end
@@ -257,10 +233,6 @@ function _slab_sub_thermo(p::SLAB_Params,idpf,xn,timn,rmi,t0,cmev0,cm0,cmw0,cmwv
             alfm = (cmda/wma + cmwv/wmw + cmev/wms)*wmae
             _cp = cmda*cpa + cmwv*cpwv + cmwd*cpwl + cmev*cps + cmed*cpsl
             t = (etrn+dhw0*(cmwvt-cmwv) + dhe0*(cmevt-cmev))/_cp
-
-            #remove when done testing
-            t_ic = t
-            checkpoint!(trace_log, :initial_consistency, (; t_ic, t_newton, t_to_newton, cmev_newton, cmwv_newton, cmwv, cmev, irep, icyc, t_start, cmwv_start, cmev_start, cmevt, cmwvt, etrn, cmda, cm, cmw, ie, iw, ie_start, iw_start))
 
             if ie == 1
                 fft = exp(spa-spb/(t+spc))

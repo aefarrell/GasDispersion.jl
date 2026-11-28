@@ -1,20 +1,21 @@
 struct Source{T}
-    bse::T  # B_{se} effective source half-width
-    qs::T   # q_s source mass emission rate
-    wms::T  # M_s molar mass of released species
-    cps::T  # C_{ps} specific heat capacity of released species
-    cpsl::T # C_{psl} specific heat capacity of released species in liquid phase
-    ts::T   # T_s source temperature
-    tbp::T  # T_{bp} boiling point of released species
-    dhe::T  # ΔH_{ev} enthalpy of vaporization of released species at the normal boiling temperature
-    dhe0::T # ΔH_{ev0} enthalpy of vaporization of released species at SLAB reference temperature
+    bse::T   # B_{se} effective source half-width
+    qs::T    # q_s source mass emission rate
+    wms::T   # M_s molar mass of released species
+    cps::T   # C_{ps} specific heat capacity of released species
+    cpsl::T  # C_{psl} specific heat capacity of released species in liquid phase
+    rhosl::T # ρ_{sl} density of released species in liquid phase
+    ts::T    # T_s source temperature
+    tbp::T   # T_{bp} boiling point of released species
+    dhe::T   # ΔH_{ev} enthalpy of vaporization of released species at the normal boiling temperature
+    dhe0::T  # ΔH_{ev0} enthalpy of vaporization of released species at SLAB reference temperature
     antoine::Antoine{T} # Antoine equation parameters for the source species
 end
 
-function Source(bse, qs, wms, cps, cpsl, ts, tbp, dhe, antoine::Antoine{T}) where T
-    bse, qs, wms, cps, cpsl, ts, tbp, dhe = convert.(T, (bse, qs, wms, cps, cpsl, ts, tbp, dhe))
+function Source(bse, qs, wms, cps, cpsl, rhosl, ts, tbp, dhe, antoine::Antoine{T}) where T
+    bse, qs, wms, cps, cpsl, rhosl, ts, tbp, dhe = convert.(T, (bse, qs, wms, cps, cpsl, rhosl, ts, tbp, dhe))
     dhe0 = dhe + tbp*(cpsl-cps)
-    return Source{T}(bse, qs, wms, cps, cpsl, ts, tbp, dhe, dhe0, antoine)
+    return Source{T}(bse, qs, wms, cps, cpsl, rhosl, ts, tbp, dhe, dhe0, antoine)
 end
 
 struct Air{T}
@@ -26,6 +27,8 @@ struct Air{T}
     cpa::T   # C_{pa} specific heat capacity of dry air
     cpwv::T  # C_{pwv} specific heat capacity of water vapor
     cpwl::T  # C_{pwl} specific heat capacity of liquid water
+    rhoa::T  # ρ_a density of ambient air
+    rhowl::T # ρ_{wl} density of liquid water
     ta::T    # T_a ambient temperature
     tref::T  # reference temperature for the enthalpy of vaporization
     dhw::T   # ΔH_{wv} enthalpy of vaporization of water
@@ -33,14 +36,16 @@ struct Air{T}
     antoine::Antoine{T} # Antoine equation parameters for water
 end
 
-function Air(cmwa::T,ta::T;wma=0.02896,wmw=0.01802,cpa=1005.87,cpwv=1846.0,cpwl=4178.0,tref=298.2,dhw=2441000.0,A=15.08,B=5514.0,C=0.0) where T
-    wma,wmw,cpa,cpwv,cpwl,tref,dhw,A,B,C = convert.(T, (wma,wmw,cpa,cpwv,cpwl,tref,dhw,A,B,C))
+function Air(cmwa::T,pa::T,ta::T;wma=0.02896,wmw=0.01802,cpa=1005.87,cpwv=1846.0,cpwl=4178.0,
+    rhowl=1000.0,tref=298.2,dhw=2441000.0,A=15.08,B=5514.0,C=0.0) where T
+    wma,wmw,cpa,cpwv,cpwl,rhowl,tref,dhw,A,B,C = convert.(T, (wma,wmw,cpa,cpwv,cpwl,rhowl,tref,dhw,A,B,C))
     cmdaa = 1-cmwa
     cpaa = cmdaa*cpa + cmwa*cpwv
     wmae = wma*wmw/(wmw+(wma-wmw)*cmwa)
+    rhoa = wmae*pa/(rr*ta)
     dhw0 = dhw + tref*(cpwl-cpwv)
     antoine = Antoine(A,B,C)
-    return Air(wmae,wma,wmw,cmwa,cpaa,cpa,cpwv,cpwl,ta,tref,dhw,dhw0,antoine)
+    return Air(wmae,wma,wmw,cmwa,cpaa,cpa,cpwv,cpwl,rhoa,rhowl,ta,tref,dhw,dhw0,antoine)
 end
 
 struct ReleaseParameters{T}

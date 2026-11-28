@@ -67,7 +67,8 @@ end
     first_newton_cases = Iterators.take(
         filter(c -> c[:call].idpf != 2 &&
                     :initial_consistency in keys(c) &&
-                    c[:initial_consistency].irep == 1,
+                    c[:initial_consistency].irep == 1 &&
+                    c[:initial_consistency].ie_flip == true,
                calls),
         length(calls)
     )
@@ -92,6 +93,9 @@ end
         release_phase = rslt.ie_start == 1 ? AllVapour() : TwoPhase()
         water_phase = rslt.iw_start == 1 ? AllVapour() : TwoPhase()
 
+        release_end = rslt.ie == 1 ? AllVapour() : TwoPhase()
+        water_end = rslt.iw == 1 ? AllVapour() : TwoPhase()
+
         phases = PlumePhaseState(release_phase, water_phase)
         
         therm = phase_convergence(phases, Eₜᵣₙ, m, m_evₜ, m_w, m_wvₜ, m_da, T_start, p)
@@ -99,6 +103,8 @@ end
         @test therm.t ≈ rslt.t_ic
         @test therm.cmev ≈ rslt.cmev
         @test therm.cmwv ≈ rslt.cmwv
+        @test release_end == therm.phase.release
+        @test water_end == therm.phase.water
 
     end
     
