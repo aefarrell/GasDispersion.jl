@@ -501,7 +501,7 @@ SLAB performs an initial check for whether the water and released substance are 
 
 If the material was entirely in the vapour phase in the previous accepted integration step *and* the partial pressure calculated in 1. is greater than in 2. (i.e. the thermodynamics favours an all vapour phase), then the material is assumed to be entirely a vapour.
 
-This check is done independently for the released substance and water. If both are entirely vapour, all the phase partition calculations are skipped. If one of them potentially has a liquid phase present, more detailed routines are used (described below) to determine the actual phase partition.
+This check is done independently for the released substance and water. If both are entirely vapour, all the phase equlibrium solve steps are skipped. If at least one of them has the potential for liquid phase present, more detailed routines are used (described below) to determine the actual phase partition.
 """
 
 # ╔═╡ bc0b92ec-4112-4cff-badf-2ffd1909244a
@@ -595,9 +595,9 @@ end
 md"""
 ## Phase Consistency Checks
 
-After solving the energy balance for a set of temperatures and vapour mass fractions, the SLAB thermo subroutine checks to ensure that the vapour mass fractions are consistent with the phase behaviour, i.e. if the plume state has transitioned from a two phase mixture to an all vapour mixture in one substance (either the released substance or water) and the other substance was in a two phase mixture, then the entire solve is reset and run again.
+After solving the energy balance for a set of temperatures and vapour mass fractions, the SLAB thermo subroutine checks that these are consistent with the expected phase behaviour. For example if the temperature predicts that the released substance is entirely in the vapour phase, is this consistent with the current phase of the released substance.
 
-These phase consistency helper functions calculate the new set of vapour mass fractions for the given temperature and check that the solution is consistent with the expected phase behaviour. If not the flag `is_converged` is set to `false`.
+If these checks find and inconsistency, the phase equilibrium solve is repeated.
 """
 
 # ╔═╡ 3439eb5a-3a35-41b0-b5e3-cb0fc1d2bcaf
@@ -638,6 +638,46 @@ These phase consistency helper functions calculate the new set of vapour mass fr
 	end
 		
 	return is_converged, MixturePhase(release_phase,water_phase)
+end
+
+# ╔═╡ 2788213e-aa7a-4d3d-b976-5f0b24e40024
+@inline function two_phase_check(phase,
+					total_mass_fraction,
+					vapour_mass_fraction,
+					total_water_mass_fraction,
+					water_vapour_mass_fraction,
+					dry_air_mass_fraction,
+					old_temperature,
+					new_temperature,
+					p::ReleaseParameters)
+	
+    m = total_mass_fraction
+    m_ev = vapour_mass_fraction
+    m_w = total_water_mass_fraction
+    m_wv = water_vapour_mass_fraction
+    m_da = dry_air_mass_fraction
+    T = new_temperature
+	
+	is_converged = true
+	release_phase = phase.release
+	water_phase = phase.water
+	stale_values = (; release=old_temperature, water=old_temperature, T)
+	
+	if (release_phase == AllVapour() && 
+		vapour_check_substance(m, m_ev, m_wv, m_da, T, p) == TwoPhase())
+		release_phase = TwoPhase()
+		stale_values.release = new_temperature
+		is_converged = false
+	end
+
+	if (water_phase == AllVapour() &&
+		vapour_check_water(m_w, m_ev, m_wv, m_da, T, p) == TwoPhase())
+		water_phase = TwoPhase()
+		stale_values.water = new_temperature
+		is_converged = false
+	end
+		
+	return is_converged, MixturePhase(release_phase,water_phase), stale_values
 end
 
 # ╔═╡ cc30f37c-cb46-482c-a958-e5bdb169197c
@@ -820,7 +860,9 @@ md"""
 @inline function temperature_newton_solve(initial_guess,
 					phase::MixturePhase,
 					total_mass_fraction,
+					vapour_mass_fraction,
 					total_water_mass_fraction,
+					water_vapour_mass_fraction,
 					dry_air_mass_fraction,
 					transported_energy,
 					transported_vapour_mass_fraction,
@@ -846,10 +888,10 @@ md"""
 
 	# the set of vapour mass fractions and temperature
 	# this is what the Newton's method iterations change
-	m_ev  = m_evₜ
-	m_evₘ = clamp(m_evₜ, zero(m), m)
-	m_wv  = m_wvₜ
-	m_wvₘ = clamp(m_wvₜ, zero(m_w), m_w)
+	m_ev  = vapour_mass_fraction
+	m_evₘ = clamp(m_ev, zero(m), m)
+	m_wv  = water_vapour_mass_fraction
+	m_wvₘ = clamp(m_wv, zero(m_w), m_w)
 	Tᵢ₊₁  = Tᵢ = initial_guess
 
 	# Newton's method iteration
@@ -896,13 +938,15 @@ md"""
 @inline function phase_equilibrium_solve(initial_temperature,
 					phase::MixturePhase,
 					total_mass_fraction,
+					vapour_mass_fraction,
 					total_water_mass_fraction,
+					water_vapour_mass_fraction,
 					dry_air_mass_fraction,
 					transported_energy,
 					transported_vapour_mass_fraction,
 					transported_water_vapour_mass_fraction,
 					p::ReleaseParameters;
-					max_iterations=15, abs_error=0.001)
+					max_iterations, abs_error)
 	
 	# mass fractions, these are constants
 	m = total_mass_fraction
@@ -918,22 +962,121 @@ md"""
 	T₀ = initial_temperature
 
 	# Newton's method to solve the energy balance
-	T, m_ev, m_wv = temperature_newton_solve(T₀,phase,m,m_w,m_da,Eₜᵣₙ,m_evₜ,m_wvₜ,p;
+	m_ev = vapour_mass_fraction
+	m_wv = water_vapour_mass_fraction
+	Tᵢ, m_ev, m_wv = temperature_newton_solve(T₀,phase,
+					m,m_ev,m_w,m_wv,m_da,Eₜᵣₙ,m_evₜ,m_wvₜ,p;
 					max_iterations=max_iterations,abs_error=abs_error)
 
 	# first check for convergence
-	test_1, final_phase = all_vapour_check(phase,m,m_ev,m_w,m_wv,m_da,T,p)
+	test_1, final_phase = all_vapour_check(phase,m,m_ev,m_w,m_wv,m_da,Tᵢ,p)
 	
 	# single fixed point interation
-	T, m_ev, m_wv = phase_equilibrium_fixed_point(T,phase,m,m_ev,m_w,m_wv,m_da,
+	Tᵢ₊₁, m_ev, m_wv = phase_equilibrium_fixed_point(Tᵢ,phase,m,m_ev,m_w,m_wv,m_da,
 					Eₜᵣₙ,m_evₜ,m_wvₜ,p)
 
 	# second check for convergence
-	test_2 = true
+	test_2, final_phase, stale_values = two_phase_check(phase,m,m_ev,m_w,m_wv,m_da,Tᵢ,Tᵢ₊₁,p)
 	
 	is_converged = test_1 && test_2
 	
-	return T, m_ev, m_wv, final_phase, is_converged
+	return Tᵢ₊₁, m_ev, m_wv, final_phase, is_converged, stale_values
+end
+
+# ╔═╡ 1689b079-696d-4a57-bc55-6338536cb270
+@inline function legacy_restart(stale_values,
+					phase::MixturePhase,
+					total_mass_fraction,
+					vapour_mass_fraction,
+					total_water_mass_fraction,
+					water_vapour_mass_fraction,
+					dry_air_mass_fraction,
+					transported_energy,
+					transported_vapour_mass_fraction,
+					transported_water_vapour_mass_fraction,
+					p::ReleaseParameters;
+					max_iterations, abs_error)
+	
+	# mass fractions, these are constants
+	m = total_mass_fraction
+	m_evₜ = transported_vapour_mass_fraction
+	m_w = total_water_mass_fraction
+	m_wvₜ = transported_water_vapour_mass_fraction
+	m_da = dry_air_mass_fraction
+
+	# thermal properties of the plume, these are constants
+	Eₜᵣₙ = transported_energy
+	ΔHₑ = p.source.dhe0
+	Cₚ_ev = p.source.cps
+	Cₚ_el = p.source.cpsl
+	ΔH_w= p.ambient_air.dhw0
+	Cₚ_wv = p.ambient_air.cpwv
+	Cₚ_wl = p.ambient_air.cpwl
+	T₀ = stale_values.T
+
+	# the set of vapour mass fractions and temperature
+	# this is what the Newton's method iterations change
+	m_ev  = vapour_mass_fraction
+	m_evₘ = clamp(m_ev, zero(m), m)
+	m_wv  = water_vapour_mass_fraction
+	m_wvₘ = clamp(m_wv, zero(m_w), m_w)
+
+	# calculate a new set of concentrations
+	# this is where the legacy implementation can introduce an error
+	# certain branches end up with a stale temperature for m_ev compared to m_ev′
+	m_ev, _  = mv_∂mv(phase.release, m, m_wvₘ, m_da, stale_values.release,
+						 p.source.wms, p.ambient_air.wmw,
+						 p.ambient_air.wma, p.source.antoine)
+	_, m_ev′ = mv_∂mv(phase.release, m, m_wvₘ, m_da, T₀,
+						 p.source.wms, p.ambient_air.wmw,
+						 p.ambient_air.wma, p.source.antoine)
+	m_evₘ = clamp(m_ev, zero(m), m)
+
+	# this is where the legacy implementation can introduce an error
+	# certain branches end up with a stale temperature for m_wv compared to m_wv′
+	m_wv, _  = mv_∂mv(phase.water, m_w, m_evₘ, m_da, stale_values.water,
+						 p.ambient_air.wmw, p.source.wms,
+						 p.ambient_air.wma, p.ambient_air.antoine)
+	_, m_wv′ = mv_∂mv(phase.water, m_w, m_evₘ, m_da, T₀,
+						 p.ambient_air.wmw, p.source.wms,
+						 p.ambient_air.wma, p.ambient_air.antoine)
+	m_wvₘ = clamp(m_wv, zero(m_w), m_w)
+
+	# calculate a new total cloud heat capacity (and derivative)
+	Cₚ = total_specific_heat(m_da,m_wvₘ,m_w-m_wvₘ,m_evₘ,m-m_evₘ,p)
+	Cₚ′ = (Cₚ_ev - Cₚ_el)*m_ev′ + (Cₚ_wv - Cₚ_wl)*m_wv′
+
+	# calculate a temperature from the energy balance
+	T = (Eₜᵣₙ + ΔHₑ*(m_evₜ - m_ev) + ΔH_w*(m_wvₜ - m_wv))/Cₚ
+
+	# Newton's method step
+	residual  = T₀ - T
+	residual′ = 1 + ( ΔHₑ*m_ev′ + ΔH_w*m_wv′ + T*Cₚ′ )/Cₚ
+	T₁ = T₀ - residual/residual′
+
+	if abs(T₁ - T) < abs_error
+		# first check for convergence
+		test_1, final_phase = all_vapour_check(phase,m,m_ev,m_w,m_wv,m_da,T₁,p)
+	
+		# single fixed point interation
+		T₂, m_ev, m_wv = phase_equilibrium_fixed_point(T₁,phase,m,m_ev,m_w,m_wv,m_da,
+					Eₜᵣₙ,m_evₜ,m_wvₜ,p)
+
+		# second check for convergence
+		test_2, final_phase, stale_values = two_phase_check(phase,m,m_ev,m_w,m_wv,
+					m_da,T₁,T₂,p)
+	
+		is_converged = test_1 && test_2
+	
+		return T₂, m_ev, m_wv, final_phase
+	else
+		# Continue Newton's method iteration
+		T, m_ev, m_wv, final_phase, _, _ = phase_equilibrium_solve(
+					T₁,phase,m,m_ev,m_w,m_wv,m_da,Eₜᵣₙ,m_evₜ,m_wvₜ,p;
+					max_iterations=max_iterations-1,abs_error=abs_error)
+		return T, m_ev, m_wv, final_phase
+	end
+
 end
 
 # ╔═╡ 02f18a27-7032-4d09-8820-3641f31c70ce
@@ -951,7 +1094,7 @@ function phase_convergence(initial_temperature,
 					transported_vapour_mass_fraction,
 					transported_water_vapour_mass_fraction,
 					p::ReleaseParameters;
-					max_iterations=15, abs_error=0.001)
+					legacy, max_iterations, abs_error)
 
 	m = total_mass_fraction
 	cv = volume_fraction(m,p)
@@ -980,7 +1123,7 @@ function phase_convergence(initial_temperature,
 					transported_vapour_mass_fraction,
 					transported_water_vapour_mass_fraction,
 					p::ReleaseParameters;
-					max_iterations=15, abs_error=0.001)
+					legacy, max_iterations, abs_error)
 	
 	m = total_mass_fraction
 	m_evₜ = transported_vapour_mass_fraction
@@ -999,12 +1142,16 @@ function phase_convergence(initial_temperature,
 	end
 
 	# first attempt at temperature solve
-	T, m_ev, m_wv, final_phase, is_converged = phase_equilibrium_solve(T₀,phase,
-					m,m_w,m_da,Eₜᵣₙ,m_evₜ,m_wvₜ,p;)
+	m_ev = transported_vapour_mass_fraction
+	m_wv = transported_water_vapour_mass_fraction
+	T, m_ev, m_wv, final_phase, is_converged, stale_values = phase_equilibrium_solve(
+					T₀,phase,m,m_ev,m_w,m_wv,m_da,Eₜᵣₙ,m_evₜ,m_wvₜ,p;
+					max_iterations=max_iterations,abs_error=abs_error)
 
 	if !is_converged
-		# try one more time
-		# to implement later
+		T, m_ev, m_wv, final_phase = legacy_restart(stale_values,
+					phase,m,m_ev,m_w,m_wv,m_da,Eₜᵣₙ,m_evₜ,m_wvₜ,p;
+					max_iterations=max_iterations,abs_error=abs_error)
 	end
 
 	cv = volume_fraction(m,p)
@@ -1021,7 +1168,13 @@ end
 function steady_state_thermo(x, 
                     curr::IntegratedStep, 
                     last::PlumeState, 
-                    p::ReleaseParameters)
+                    p::ReleaseParameters,
+                    opt::SolverOptions)
+    # retrieve solver options
+    legacy_flag = opt.legacy_flag
+    max_iterations = opt.thermo_max_iterations
+    abs_error = opt.thermo_abs_error
+    
 	# calculate the mass fractions of the plume
     m = total_mass_fraction(x, curr, p)
     m_w = water_mass_fraction(m, p)
@@ -1039,7 +1192,9 @@ function steady_state_thermo(x,
     # check for two phase mixture
     phase = initial_phase_state(m,m_evₜ,m_w,m_wvₜ,m_da,T,last,p)
 
-    return phase_convergence(T,phase,m,m_w,m_da,Eₜᵣₙ,m_evₜ,m_wvₜ,p;)
+    return phase_convergence(T,phase,m,m_w,m_da,Eₜᵣₙ,m_evₜ,m_wvₜ,p;
+                    legacy=legacy_flag, max_iterations=max_iterations,
+                    abs_error=abs_error)
 
 end
 
@@ -1096,6 +1251,7 @@ project_hash = "71853c6197a6a7f222db0f1978c7cb232b87c5ee"
 # ╠═f207acb7-953d-425e-a71b-6c8e0111ccfb
 # ╟─6123c60e-aee3-474c-9607-f7484e131e66
 # ╠═3439eb5a-3a35-41b0-b5e3-cb0fc1d2bcaf
+# ╠═2788213e-aa7a-4d3d-b976-5f0b24e40024
 # ╟─cc30f37c-cb46-482c-a958-e5bdb169197c
 # ╠═eaa159cb-d574-476b-8efe-357c01474e41
 # ╠═c6793b2f-3efd-4d08-9e14-7cf8150c45a7
@@ -1104,6 +1260,7 @@ project_hash = "71853c6197a6a7f222db0f1978c7cb232b87c5ee"
 # ╠═0fab0d71-a212-43ea-9f7c-7c5519ce99c9
 # ╠═63c420a5-77b3-45b7-b51e-f3cd884ef268
 # ╠═f26ad52a-017c-439c-8535-fca37bf000e1
+# ╠═1689b079-696d-4a57-bc55-6338536cb270
 # ╟─02f18a27-7032-4d09-8820-3641f31c70ce
 # ╠═788e97da-9833-431e-b4c5-9d02bbc4b1d4
 # ╠═efe47ac7-6db4-4169-a369-2a8d8f3b8dc0

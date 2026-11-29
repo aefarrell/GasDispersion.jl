@@ -1,5 +1,6 @@
 include("structs/plume_state.jl")
 include("structs/release_parameters.jl")
+include("structs/solver_options.jl")
 
 """
     SLABLegacySolver()

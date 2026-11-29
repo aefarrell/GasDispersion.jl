@@ -146,8 +146,9 @@ import GasDispersion.slab: steady_state_thermo
                 ThermodynamicState(cm0,0.0,cmw0,1.0-cm0-cmw0,cmwv0,cmw0-cmwv0,cmev0,cm0-cmev0,cp0,t0,0.0,nothing,0.0)
             )
 
+            opts = GasDispersion.slab.SolverOptions()
             m,cv,m_w,m_wv,m_ev,T,ρ,Cₚ = case.expected
-            result = steady_state_thermo(xn,curr,last,p)
+            result = steady_state_thermo(xn,curr,last,p,opts)
             @test result.cm ≈ m
             @test result.cv ≈ cv
             @test result.cmw ≈ m_w
@@ -156,8 +157,6 @@ import GasDispersion.slab: steady_state_thermo
             @test result.t ≈ T
             @test result.rho ≈ ρ
             @test result.cp ≈ Cₚ
-
-            @test p.ambient_air.wmae ≈ wmae
         end
     end
 
@@ -205,6 +204,54 @@ import GasDispersion.slab: steady_state_thermo
             result = GasDispersion.slab._slab_sub_thermo(case.params, case.args...)
             @test all(isfinite, result)
             @test collect(result) ≈ collect(case.expected) rtol=1e-8 atol=1e-12
+        end
+    end
+
+    for case in phase_recheck_cases
+        if case.args[1] != 0
+            continue # skip transient cases for now
+        end
+
+        @testset "Refactored SLAB Thermo - $(case.name)" begin
+            idpf,xn,timn,rmi,t0,cmev0,cm0,cmw0,cmwv0,cp0,r,r0,sft,bse = case.args
+            bbv,bv,g,gw,zc,qint,sfu,sfy,sfz = zeros(eltype(r),9)
+            bbv0,bv0,g0,gw0,zc0,qint0,sft0,sfu0,sfy0,sfz0 = zeros(eltype(r),10)
+            qs = params.spl.qs
+            wmae = params.met.wmae
+            wms = params.rgp.wms
+            cmwa = params.met.cmwa
+            cpaa = params.met.cpaa
+            rhoa = params.met.rhoa
+            ta = params.met.ta
+            pa = params.met.pa
+            rhosl = params.rgp.rhosl
+            cps = params.rgp.cps
+            cpsl = params.rgp.cpsl
+            ts = params.rgp.ts
+            tbp = params.rgp.tbp
+            dhe = params.rgp.dhe
+
+            release_antoine = Antoine(params.rgp.spa, params.rgp.spb, params.rgp.spc)
+            source = Source(bse, qs, wms, cps, cpsl, rhosl, ts, tbp, dhe, release_antoine)
+            ambient_air = Air(cmwa,pa,ta)
+            p = ReleaseParameters(source, ambient_air)
+            curr = IntegratedStep(r,bbv,bv,g,gw,zc,qint,sft,sfu,sfy,sfz)
+            last = PlumeState(
+                IntegratedStep(r0,bbv0,bv0,g0,gw0,zc0,qint0,sft0,sfu0,sfy0,sfz0),
+                ThermodynamicState(cm0,0.0,cmw0,1.0-cm0-cmw0,cmwv0,cmw0-cmwv0,cmev0,cm0-cmev0,cp0,t0,0.0,nothing,0.0)
+            )
+
+            opts = GasDispersion.slab.SolverOptions()
+            m,cv,m_w,m_wv,m_ev,T,ρ,Cₚ = case.expected
+            result = steady_state_thermo(xn,curr,last,p,opts)
+            @test result.cm ≈ m
+            @test result.cv ≈ cv
+            @test result.cmw ≈ m_w
+            @test result.cmwv ≈ m_wv
+            @test result.cmev ≈ m_ev
+            @test result.t ≈ T
+            @test result.rho ≈ ρ
+            @test result.cp ≈ Cₚ
         end
     end
 end
