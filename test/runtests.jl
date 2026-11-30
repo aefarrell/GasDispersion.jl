@@ -1,8 +1,8 @@
 using Test, Documenter, GasDispersion
 using DelimitedFiles: readdlm
 
-#const GROUP = get(ENV,"GROUP","All")
-const GROUP = "SLAB_THERMO" # change back after testing
+const GROUP = get(ENV,"GROUP","All")
+#const GROUP = "SLAB_THERMO" # change back after testing
 const VERSION = get(ENV,"VERSION","latest")
 
 if GROUP ∈ ["All", "Base"]

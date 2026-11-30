@@ -161,7 +161,7 @@ function _slab_steady_step!(::SLABLegacyIntegrator, step::SLAB_Steady_StepInput)
         end
         bbv,bv,qint,zc,r,g,gw,sft,sfu,sfy,sfz = _slab_sub_solve(
             params, dy, state.bbv, state.bv, state.zc, state.r, h, state.qint)
-        cm,cv,cmw,cmwv,cmev,t,rho,_cp = _slab_sub_thermo(
+        cm,cv,cmw,cmwv,cmev,t,rho,_cp = _slab_sub_new_thermo(
             params, idpf, xn, zero(eltype(f)), controls.rmi, state.t, state.cmev,
             state.cm, state.cmw, state.cmwv, state.cp, r, state.r, sft,
             params.othr.bse)

@@ -1,5 +1,38 @@
 include("new_thermo.jl")
 
+function _slab_sub_new_thermo(params::SLAB_Params,idpf,xn,timn,rmi,t0,cmev0,cm0,cmw0,cmwv0,cp0,
+                          r,r0,sft,bse; max_iterations=15, abs_error=0.001)
+
+    bbv,bv,g,gw,zc,qint,sfu,sfy,sfz = zeros(eltype(r),9)
+    bbv0,bv0,g0,gw0,zc0,qint0,sft0,sfu0,sfy0,sfz0 = zeros(eltype(r),10)
+    qs = params.spl.qs
+    wms = params.rgp.wms
+    cmwa = params.met.cmwa
+    ta = params.met.ta
+    pa = params.met.pa
+    rhosl = params.rgp.rhosl
+    cps = params.rgp.cps
+    cpsl = params.rgp.cpsl
+    ts = params.rgp.ts
+    tbp = params.rgp.tbp
+    dhe = params.rgp.dhe
+
+    release_antoine = Antoine(params.rgp.spa, params.rgp.spb, params.rgp.spc)
+    source = Source(bse, qs, wms, cps, cpsl, rhosl, ts, tbp, dhe, release_antoine)
+    ambient_air = Air(cmwa,pa,ta)
+    p = ReleaseParameters(source, ambient_air)
+    curr = IntegratedStep(r,bbv,bv,g,gw,zc,qint,sft,sfu,sfy,sfz)
+    last = PlumeState(
+        IntegratedStep(r0,bbv0,bv0,g0,gw0,zc0,qint0,sft0,sfu0,sfy0,sfz0),
+        ThermodynamicState(cm0,0.0,cmw0,1.0-cm0-cmw0,cmwv0,cmw0-cmwv0,cmev0,cm0-cmev0,cp0,t0,0.0,nothing,0.0)
+    )
+
+    opts = SolverOptions(legacy_flag=true, thermo_max_iterations=max_iterations, thermo_abs_error=abs_error)
+    result = steady_state_thermo(xn,curr,last,p,opts)
+
+    return result.cm,result.cv,result.cmw,result.cmwv,result.cmev,result.t,result.rho,result.cp
+end
+
 # Legacy thermodynamic subroutine from SLAB model, converted to Julia
 function _slab_sub_thermo(p::SLAB_Params,idpf,xn,timn,rmi,t0,cmev0,cm0,cmw0,cmwv0,cp0,
                           r,r0,sft,bse; max_iterations=15, abs_error=0.001)
