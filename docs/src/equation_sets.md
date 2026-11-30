@@ -2,6 +2,13 @@
 
 The various dispersion models each depend upon several parameters which are themselves, often, correlations. For any given parameter there are several different correlations in the literature. To make this more transparent, sets of correlations from standard texts have been prepared (in addition to the default correlations), allowing the user to *specify* which set to use.
 
+```@contents
+Pages = ["equation_sets.md"]
+Depth = 3
+```
+
+## Default Equation Sets
+
 There are seven equation sets for plume models which define the correlations for windspeed, crosswind dispersion, and vertical dispersion:
 + `DefaultSet` -- see [the defition in plume models](plume.md)
 + `CCPSRural` -- [AIChE/CCPS 1999](references.md)

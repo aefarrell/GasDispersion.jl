@@ -8,7 +8,6 @@ Loss Prevention in the Process Industries* or the CCPS *Guidelines for
 Consequence Analysis of Chemical Releases*.
 
 ```@contents
-Pages = ["scenarios.md", "plume.md", "puff.md", "equation_sets.md", "function_index.md"]
 Depth = 2
 ```
 

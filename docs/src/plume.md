@@ -7,6 +7,11 @@ independent, this includes, for example, emissions from elevated stacks.
 plume
 ```
 
+```@contents
+Pages = ["plume.md"]
+Depth = 3
+```
+
 ## Gaussian Plume Models
 
 ### Simple Gaussian Plume
@@ -351,7 +356,7 @@ The Britter-McQuaid model is based on the *Workbook on the Dispersion of Dense G
 
 The original workbook gives the correlations as simply curves on a page, this model uses digitizations of those correlations([AIChE/CCPS 1999](references.md), 118)
 
-### Example
+#### Example
 
 This example is based on the Burro LNG dispersion results, in which LNG was released at ground-level, as given in *Guidelines for Consequence Analysis* ([AIChE/CCPS 1999](references.md), 122):
 - release temperature: -162°C

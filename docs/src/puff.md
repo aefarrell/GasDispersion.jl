@@ -6,6 +6,11 @@ Puff models are for "instantaneous" releases or other time-dependent releases.
 puff
 ```
 
+```@contents
+Pages = ["puff.md"]
+Depth = 3
+```
+
 ## Gaussian Puff Models
 
 ### Simple Gaussial Puffs
@@ -388,12 +393,22 @@ in the provided equationset are for windspeed.
 puff(::Scenario{Substance,VerticalJet,Atmosphere}, ::SLAB)
 ```
 
-The SLAB jet model is derived from the SLAB software package developed by 
-Donald L. Ermak at Lawrence Livermore National Laboratory. The model numerically
-integrates a set of conservation equations for the given domain, automatically
+The legacy SLAB model in GasDispersion.jl is derived from the SLAB software package 
+developed by Donald L. Ermak at Lawrence Livermore National Laboratory. The model 
+numerically integrates a set of conservation equations for the given domain, automatically
 transitioning from a steady-state plume model to a transient-state puff model as
 the release terminates. The result is a set of cloud parameters that are interpolated
 as a function of downwind distance and time to calculate the final concentration.
 
 The SLAB model uses it's own built in models for atmospheric parameters, such as
 windspeed and dispersion.
+
+!!! note "Legacy SLAB License"
+    The SLAB model is a derivative of the SLAB software package developed by
+    Donald L. Ermak at Lawrence Livermore National Laboratory. The SLAB software
+    package is released under a permissive license that allows for redistribution
+    but does not allow for redistribution in a commercial product. The SLAB model
+    in GasDispersion.jl is largely a re-write of the original SLAB software package,
+    but retains much of the same structure and equations. The legacy implementation
+    may be subject to the same non-commercial use restriction. Please see the
+    [original SLAB license](https://github.com/aefarrell/GasDispersion.jl/raw/refs/heads/main/src/models/slab/LICENSE) for more information.

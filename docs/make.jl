@@ -1,5 +1,3 @@
-push!(LOAD_PATH,"../src/")
-
 using Documenter, GasDispersion
 
 ENV["GKSwstype"] = "100"

@@ -7,6 +7,11 @@ A scenario is composed of three basic parts:
 2. a `Release` -- the actual event taking place, such as a jet of liquid or emissions from a stack 
 3. an `Atmosphere` -- the environment into which the substance is being released
 
+```@contents
+Pages = ["scenarios.md"]
+Depth = 3
+```
+
 ## Substances
 
 ```@docs
