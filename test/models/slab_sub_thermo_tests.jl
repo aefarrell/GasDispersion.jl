@@ -216,22 +216,22 @@ import GasDispersion.slab: steady_state_thermo
             idpf,xn,timn,rmi,t0,cmev0,cm0,cmw0,cmwv0,cp0,r,r0,sft,bse = case.args
             bbv,bv,g,gw,zc,qint,sfu,sfy,sfz = zeros(eltype(r),9)
             bbv0,bv0,g0,gw0,zc0,qint0,sft0,sfu0,sfy0,sfz0 = zeros(eltype(r),10)
-            qs = params.spl.qs
-            wmae = params.met.wmae
-            wms = params.rgp.wms
-            cmwa = params.met.cmwa
-            cpaa = params.met.cpaa
-            rhoa = params.met.rhoa
-            ta = params.met.ta
-            pa = params.met.pa
-            rhosl = params.rgp.rhosl
-            cps = params.rgp.cps
-            cpsl = params.rgp.cpsl
-            ts = params.rgp.ts
-            tbp = params.rgp.tbp
-            dhe = params.rgp.dhe
+            qs = case.params.spl.qs
+            wmae = case.params.met.wmae
+            wms = case.params.rgp.wms
+            cmwa = case.params.met.cmwa
+            cpaa = case.params.met.cpaa
+            rhoa = case.params.met.rhoa
+            ta = case.params.met.ta
+            pa = case.params.met.pa
+            rhosl = case.params.rgp.rhosl
+            cps = case.params.rgp.cps
+            cpsl = case.params.rgp.cpsl
+            ts = case.params.rgp.ts
+            tbp = case.params.rgp.tbp
+            dhe = case.params.rgp.dhe
 
-            release_antoine = Antoine(params.rgp.spa, params.rgp.spb, params.rgp.spc)
+            release_antoine = Antoine(case.params.rgp.spa, case.params.rgp.spb, case.params.rgp.spc)
             source = Source(bse, qs, wms, cps, cpsl, rhosl, ts, tbp, dhe, release_antoine)
             ambient_air = Air(cmwa,pa,ta)
             p = ReleaseParameters(source, ambient_air)
@@ -253,5 +253,127 @@ import GasDispersion.slab: steady_state_thermo
             @test result.rho ≈ ρ
             @test result.cp ≈ Cₚ
         end
+    end
+
+    @testset "One-iteration physical-branch restart matches legacy" begin
+        case = phase_recheck_cases[1]
+        idpf,xn,timn,rmi,t0,cmev0,cm0,cmw0,cmwv0,cp0,r,r0,sft,bse = case.args
+        bbv,bv,g,gw,zc,qint,sfu,sfy,sfz = zeros(eltype(r),9)
+        bbv0,bv0,g0,gw0,zc0,qint0,sft0,sfu0,sfy0,sfz0 = zeros(eltype(r),10)
+        qs = case.params.spl.qs
+        wms = case.params.rgp.wms
+        release_antoine = Antoine(case.params.rgp.spa, case.params.rgp.spb, case.params.rgp.spc)
+        source = Source(
+            bse, qs, wms, case.params.rgp.cps, case.params.rgp.cpsl,
+            case.params.rgp.rhosl, case.params.rgp.ts, case.params.rgp.tbp,
+            case.params.rgp.dhe, release_antoine,
+        )
+        ambient_air = Air(case.params.met.cmwa, case.params.met.pa, case.params.met.ta)
+        p = ReleaseParameters(source, ambient_air)
+        curr = IntegratedStep(r,bbv,bv,g,gw,zc,qint,sft,sfu,sfy,sfz)
+        last = PlumeState(
+            IntegratedStep(r0,bbv0,bv0,g0,gw0,zc0,qint0,sft0,sfu0,sfy0,sfz0),
+            ThermodynamicState(cm0,0.0,cmw0,1.0-cm0-cmw0,cmwv0,cmw0-cmwv0,
+                               cmev0,cm0-cmev0,cp0,t0,0.0,nothing,0.0),
+        )
+
+        m = GasDispersion.slab.total_mass_fraction(xn,curr,p)
+        m_w = GasDispersion.slab.water_mass_fraction(m,p)
+        m_da = GasDispersion.slab.dry_air_mass_fraction(m,p)
+        m_wvₜ = GasDispersion.slab.transported_water_vapour_mass_fraction(m_w,curr,last)
+        m_evₜ = GasDispersion.slab.transported_vapour_mass_fraction(m,curr,last)
+        Eₜᵣₙ = GasDispersion.slab.transported_energy(m,curr,last,p)
+        Cₚ = GasDispersion.slab.total_specific_heat(
+            m_da,m_wvₜ,m_w-m_wvₜ,m_evₜ,m-m_evₜ,p,
+        )
+        T = Eₜᵣₙ / Cₚ
+        phase = GasDispersion.slab.initial_phase_state(
+            m,m_evₜ,m_w,m_wvₜ,m_da,T,last,p,
+        )
+        if phase.release == TwoPhase()
+            T += GasDispersion.slab.temperature_initial_guess(
+                T,m,m_evₜ,m_w,m_wvₜ,m_da,p,
+            )
+        end
+
+        _, m_ev, m_wv, restart_phase, is_converged, stale_values =
+            GasDispersion.slab.phase_equilibrium_solve(
+                T,phase,m,m_evₜ,m_w,m_wvₜ,m_da,Eₜᵣₙ,m_evₜ,m_wvₜ,p;
+                max_iterations=1, abs_error=Inf,
+            )
+        @test !is_converged
+
+        physical_mismatch = false
+        if restart_phase.release == TwoPhase()
+            m_wvₘ = clamp(m_wv,0,m_w)
+            α = p.source.wms * (m_da / p.ambient_air.wma + m_wvₘ / p.ambient_air.wmw)
+            f⁺ = m / (α + m)
+            @test GasDispersion.slab.psat(stale_values.release,p.source.antoine) < f⁺
+            @test GasDispersion.slab.psat(stale_values.T,p.source.antoine) < f⁺
+            if !isapprox(stale_values.release,stale_values.T)
+                physical_mismatch = true
+            end
+        end
+        if restart_phase.water == TwoPhase()
+            m_evₘ = clamp(m_ev,0,m)
+            α = p.ambient_air.wmw *
+                (m_da / p.ambient_air.wma + m_evₘ / p.source.wms)
+            f⁺ = m_w / (α + m_w)
+            @test GasDispersion.slab.psat(stale_values.water,p.ambient_air.antoine) < f⁺
+            @test GasDispersion.slab.psat(stale_values.T,p.ambient_air.antoine) < f⁺
+            if !isapprox(stale_values.water,stale_values.T)
+                physical_mismatch = true
+            end
+        end
+        @test physical_mismatch
+
+        # One Newton update is followed immediately by the phase-consistency check.
+        legacy = GasDispersion.slab._slab_sub_thermo(
+            case.params,case.args...; max_iterations=1, abs_error=Inf,
+        )
+        opts = GasDispersion.slab.SolverOptions(
+            thermo_max_iterations=1, thermo_abs_error=Inf,
+        )
+        result = steady_state_thermo(xn,curr,last,p,opts)
+        refactored = (
+            result.cm,result.cv,result.cmw,result.cmwv,
+            result.cmev,result.t,result.rho,result.cp,
+        )
+        @test collect(refactored) ≈ collect(legacy) rtol=1e-8 atol=1e-12
+    end
+
+    @testset "Unresolved restart check does not restart again" begin
+        case = phase_recheck_cases[3]
+        idpf,xn,timn,rmi,t0,cmev0,cm0,cmw0,cmwv0,cp0,r,r0,sft,bse = case.args
+        bbv,bv,g,gw,zc,qint,sfu,sfy,sfz = zeros(eltype(r),9)
+        bbv0,bv0,g0,gw0,zc0,qint0,sft0,sfu0,sfy0,sfz0 = zeros(eltype(r),10)
+        source = Source(
+            bse, case.params.spl.qs, case.params.rgp.wms, case.params.rgp.cps,
+            case.params.rgp.cpsl, case.params.rgp.rhosl, case.params.rgp.ts,
+            case.params.rgp.tbp, case.params.rgp.dhe,
+            Antoine(case.params.rgp.spa, case.params.rgp.spb, case.params.rgp.spc),
+        )
+        ambient_air = Air(case.params.met.cmwa, case.params.met.pa, case.params.met.ta)
+        p = ReleaseParameters(source, ambient_air)
+        curr = IntegratedStep(r,bbv,bv,g,gw,zc,qint,sft,sfu,sfy,sfz)
+        last = PlumeState(
+            IntegratedStep(r0,bbv0,bv0,g0,gw0,zc0,qint0,sft0,sfu0,sfy0,sfz0),
+            ThermodynamicState(cm0,0.0,cmw0,1.0-cm0-cmw0,cmwv0,cmw0-cmwv0,
+                               cmev0,cm0-cmev0,cp0,t0,0.0,nothing,0.0),
+        )
+
+        legacy = GasDispersion.slab._slab_sub_thermo(
+            case.params,case.args...; max_iterations=1, abs_error=Inf,
+        )
+        opts = GasDispersion.slab.SolverOptions(
+            thermo_max_iterations=1, thermo_abs_error=Inf,
+        )
+        result = steady_state_thermo(xn,curr,last,p,opts)
+        refactored = (
+            result.cm,result.cv,result.cmw,result.cmwv,
+            result.cmev,result.t,result.rho,result.cp,
+        )
+        @test all(isfinite, refactored)
+        @test collect(refactored) ≈ collect(legacy) rtol=1e-8 atol=1e-12
     end
 end

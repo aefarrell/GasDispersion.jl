@@ -661,21 +661,24 @@ end
 	is_converged = true
 	release_phase = phase.release
 	water_phase = phase.water
-	stale_values = (; release=old_temperature, water=old_temperature, T)
+	stale_release = old_temperature
+	stale_water = old_temperature
 	
 	if (release_phase == AllVapour() && 
 		vapour_check_substance(m, m_ev, m_wv, m_da, T, p) == TwoPhase())
 		release_phase = TwoPhase()
-		stale_values.release = new_temperature
+		stale_release = new_temperature
 		is_converged = false
 	end
 
 	if (water_phase == AllVapour() &&
 		vapour_check_water(m_w, m_ev, m_wv, m_da, T, p) == TwoPhase())
 		water_phase = TwoPhase()
-		stale_values.water = new_temperature
+		stale_water = new_temperature
 		is_converged = false
 	end
+
+	stale_values = (; release=stale_release, water=stale_water, T)
 		
 	return is_converged, MixturePhase(release_phase,water_phase), stale_values
 end
@@ -972,15 +975,58 @@ md"""
 	test_1, final_phase = all_vapour_check(phase,m,m_ev,m_w,m_wv,m_da,Tᵢ,p)
 	
 	# single fixed point interation
-	Tᵢ₊₁, m_ev, m_wv = phase_equilibrium_fixed_point(Tᵢ,phase,m,m_ev,m_w,m_wv,m_da,
+	Tᵢ₊₁, m_ev, m_wv = phase_equilibrium_fixed_point(Tᵢ,final_phase,m,m_ev,m_w,m_wv,m_da,
 					Eₜᵣₙ,m_evₜ,m_wvₜ,p)
 
-	# second check for convergence
-	test_2, final_phase, stale_values = two_phase_check(phase,m,m_ev,m_w,m_wv,m_da,Tᵢ,Tᵢ₊₁,p)
+	test_2, final_phase, stale_values = two_phase_check(final_phase,m,m_ev,m_w,m_wv,m_da,Tᵢ,Tᵢ₊₁,p)
 	
 	is_converged = test_1 && test_2
 	
 	return Tᵢ₊₁, m_ev, m_wv, final_phase, is_converged, stale_values
+end
+
+# ╔═╡ aa3c3201-f29e-4e31-b6f9-bcb459388491
+@inline function _legacy_restart_mv_∂mv(phase::TwoPhase,
+					total_mass_fraction,
+					other_vapour_mass_fraction,
+					dry_air_mass_fraction,
+					stale_temperature,
+					derivative_temperature,
+					primary_molar_mass,
+					other_molar_mass,
+					dry_air_molar_mass,
+					a::Antoine)
+
+	mᵥ, mᵥ′ = mv_∂mv(phase,total_mass_fraction,other_vapour_mass_fraction,
+					dry_air_mass_fraction,stale_temperature,primary_molar_mass,
+					other_molar_mass,dry_air_molar_mass,a)
+
+	α = primary_molar_mass *
+		(dry_air_mass_fraction / dry_air_molar_mass +
+		 other_vapour_mass_fraction / other_molar_mass)
+	f⁺ = total_mass_fraction / (α + total_mass_fraction)
+	if psat(stale_temperature,a) < f⁺
+		mᵥ′ *= ((stale_temperature + a.C) /
+				(derivative_temperature + a.C))^2
+	end
+
+	return mᵥ, mᵥ′
+end
+
+# ╔═╡ b6564910-cd4c-44d3-90c2-913a39f70fe9
+@inline function _legacy_restart_mv_∂mv(phase::AllVapour,
+					total_mass_fraction,
+					other_vapour_mass_fraction,
+					dry_air_mass_fraction,
+					stale_temperature,
+					_derivative_temperature,
+					primary_molar_mass,
+					other_molar_mass,
+					dry_air_molar_mass,
+					a::Antoine)
+	return mv_∂mv(phase,total_mass_fraction,other_vapour_mass_fraction,
+					dry_air_mass_fraction,stale_temperature,primary_molar_mass,
+					other_molar_mass,dry_air_molar_mass,a)
 end
 
 # ╔═╡ 1689b079-696d-4a57-bc55-6338536cb270
@@ -1022,24 +1068,16 @@ end
 	m_wvₘ = clamp(m_wv, zero(m_w), m_w)
 
 	# calculate a new set of concentrations
-	# this is where the legacy implementation can introduce an error
-	# certain branches end up with a stale temperature for m_ev compared to m_ev′
-	m_ev, _  = mv_∂mv(phase.release, m, m_wvₘ, m_da, stale_values.release,
-						 p.source.wms, p.ambient_air.wmw,
-						 p.ambient_air.wma, p.source.antoine)
-	_, m_ev′ = mv_∂mv(phase.release, m, m_wvₘ, m_da, T₀,
-						 p.source.wms, p.ambient_air.wmw,
-						 p.ambient_air.wma, p.source.antoine)
+	# Preserve the legacy restart's separate temperatures for each mass fraction
+	# and derivative; the ordinary Newton solve evaluates both at the same T.
+	m_ev, m_ev′ = _legacy_restart_mv_∂mv(phase.release,m,m_wvₘ,m_da,
+					stale_values.release,T₀,p.source.wms,p.ambient_air.wmw,
+					p.ambient_air.wma,p.source.antoine)
 	m_evₘ = clamp(m_ev, zero(m), m)
 
-	# this is where the legacy implementation can introduce an error
-	# certain branches end up with a stale temperature for m_wv compared to m_wv′
-	m_wv, _  = mv_∂mv(phase.water, m_w, m_evₘ, m_da, stale_values.water,
-						 p.ambient_air.wmw, p.source.wms,
-						 p.ambient_air.wma, p.ambient_air.antoine)
-	_, m_wv′ = mv_∂mv(phase.water, m_w, m_evₘ, m_da, T₀,
-						 p.ambient_air.wmw, p.source.wms,
-						 p.ambient_air.wma, p.ambient_air.antoine)
+	m_wv, m_wv′ = _legacy_restart_mv_∂mv(phase.water,m_w,m_evₘ,m_da,
+					stale_values.water,T₀,p.ambient_air.wmw,p.source.wms,
+					p.ambient_air.wma,p.ambient_air.antoine)
 	m_wvₘ = clamp(m_wv, zero(m_w), m_w)
 
 	# calculate a new total cloud heat capacity (and derivative)
@@ -1059,15 +1097,16 @@ end
 		test_1, final_phase = all_vapour_check(phase,m,m_ev,m_w,m_wv,m_da,T₁,p)
 	
 		# single fixed point interation
-		T₂, m_ev, m_wv = phase_equilibrium_fixed_point(T₁,phase,m,m_ev,m_w,m_wv,m_da,
+		T₂, m_ev, m_wv = phase_equilibrium_fixed_point(T₁,final_phase,m,m_ev,m_w,m_wv,m_da,
 					Eₜᵣₙ,m_evₜ,m_wvₜ,p)
 
-		# second check for convergence
-		test_2, final_phase, stale_values = two_phase_check(phase,m,m_ev,m_w,m_wv,
+		test_2, final_phase, stale_values = two_phase_check(final_phase,m,m_ev,m_w,m_wv,
 					m_da,T₁,T₂,p)
 	
 		is_converged = test_1 && test_2
-	
+
+		# Keep the final consistency result inspectable; the legacy solver
+		# does not restart again after this compatibility restart.
 		return T₂, m_ev, m_wv, final_phase
 	else
 		# Continue Newton's method iteration
@@ -1150,7 +1189,7 @@ function phase_convergence(initial_temperature,
 
 	if !is_converged
 		T, m_ev, m_wv, final_phase = legacy_restart(stale_values,
-					phase,m,m_ev,m_w,m_wv,m_da,Eₜᵣₙ,m_evₜ,m_wvₜ,p;
+					final_phase,m,m_ev,m_w,m_wv,m_da,Eₜᵣₙ,m_evₜ,m_wvₜ,p;
 					max_iterations=max_iterations,abs_error=abs_error)
 	end
 

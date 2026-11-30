@@ -2,7 +2,7 @@ include("new_thermo.jl")
 
 # Legacy thermodynamic subroutine from SLAB model, converted to Julia
 function _slab_sub_thermo(p::SLAB_Params,idpf,xn,timn,rmi,t0,cmev0,cm0,cmw0,cmwv0,cp0,
-                          r,r0,sft,bse)
+                          r,r0,sft,bse; max_iterations=15, abs_error=0.001)
 
     # unpacking parameters
     qs = p.spl.qs
@@ -122,7 +122,7 @@ function _slab_sub_thermo(p::SLAB_Params,idpf,xn,timn,rmi,t0,cmev0,cm0,cmw0,cmwv
             icyc = 0
 
             #10 do 30 i=1,15
-            for i in 1:15
+            for i in 1:max_iterations
                 if ie == 0
                     cmwvm = min(cmwvs,cmw)
                     alfs = wms*(cmda/wma + cmwvm/wmw)
@@ -186,7 +186,7 @@ function _slab_sub_thermo(p::SLAB_Params,idpf,xn,timn,rmi,t0,cmev0,cm0,cmw0,cmwv
                 fft = exp(spa-spb/(tstr+spc))
                 ggt = exp(spaw-spbw/tstr)
 
-                if dtstr < 0.001
+                if dtstr < abs_error
                     #go to 40
                     break
                 end
