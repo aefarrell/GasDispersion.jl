@@ -39,14 +39,12 @@ if GROUP ∈ ["All", "Base"]
 end
 
 if GROUP ∈ ["All", "Base", "SLAB"]
-    # splitting out testing of the SLAB submodule
+    # submodule tests
+    include("models/slab_sub_thermo_tests.jl")
+
+    # testing full expected behaviour of SLAB
     include("models/slab_tests.jl")
     include("models/slab_steady_rhs_tests.jl")
-end
-
-if GROUP ∈ ["SLAB_THERMO"]
-    # for testing the rebuild of the thermo subroutine
-    include("models/slab_sub_thermo_tests.jl")
 end
 
 if GROUP ∈ ["All", "Ext"] && VERSION ∈ ["1","latest","nightly"]

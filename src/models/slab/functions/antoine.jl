@@ -2,7 +2,7 @@
 # it also uses the derivative of the saturation pressure curve
 # for various numerical routines
 
-struct Antoine{F <: Number}
+struct Antoine{F <: AbstractFloat}
     A::F
     B::F
     C::F

@@ -28,7 +28,7 @@ function _slab_sub_new_thermo(params::SLAB_Params,idpf,xn,timn,rmi,t0,cmev0,cm0,
     )
 
     opts = SolverOptions(legacy_flag=true, thermo_max_iterations=max_iterations, thermo_abs_error=abs_error)
-    result = steady_state_thermo(xn,curr,last,p,opts)
+    result = steady_state_jet_thermo(xn,curr,last,p,opts)
 
     return result.cm,result.cv,result.cmw,result.cmwv,result.cmev,result.t,result.rho,result.cp
 end

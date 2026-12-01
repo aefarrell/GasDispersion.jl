@@ -1,4 +1,4 @@
-struct Source{T}
+struct Source{T<:AbstractFloat}
     bse::T   # B_{se} effective source half-width
     qs::T    # q_s source mass emission rate
     wms::T   # M_s molar mass of released species
@@ -13,12 +13,11 @@ struct Source{T}
 end
 
 function Source(bse, qs, wms, cps, cpsl, rhosl, ts, tbp, dhe, antoine::Antoine{T}) where T
-    bse, qs, wms, cps, cpsl, rhosl, ts, tbp, dhe = convert.(T, (bse, qs, wms, cps, cpsl, rhosl, ts, tbp, dhe))
     dhe0 = dhe + tbp*(cpsl-cps)
-    return Source{T}(bse, qs, wms, cps, cpsl, rhosl, ts, tbp, dhe, dhe0, antoine)
+    return Source{T}(T(bse), T(qs), T(wms), T(cps), T(cpsl), T(rhosl), T(ts), T(tbp), T(dhe), T(dhe0), antoine)
 end
 
-struct Air{T}
+struct Air{T<:AbstractFloat}
     wmae::T  # M_{ae} molar mass of air
     wma::T   # M_a molar mass dry air
     wmw::T   # M_w molar mass water
@@ -37,15 +36,14 @@ struct Air{T}
 end
 
 function Air(cmwa::T,pa::T,ta::T;wma=0.02896,wmw=0.01802,cpa=1005.87,cpwv=1846.0,cpwl=4178.0,
-    rhowl=1000.0,tref=298.2,dhw=2441000.0,A=15.08,B=5514.0,C=0.0) where T
-    wma,wmw,cpa,cpwv,cpwl,rhowl,tref,dhw,A,B,C = convert.(T, (wma,wmw,cpa,cpwv,cpwl,rhowl,tref,dhw,A,B,C))
+    rhowl=1000.0,tref=298.2,dhw=2441000.0,A=15.08,B=5514.0,C=0.0) where {T<:AbstractFloat}
     cmdaa = 1-cmwa
     cpaa = cmdaa*cpa + cmwa*cpwv
     wmae = wma*wmw/(wmw+(wma-wmw)*cmwa)
     rhoa = wmae*pa/(rr*ta)
     dhw0 = dhw + tref*(cpwl-cpwv)
-    antoine = Antoine(A,B,C)
-    return Air(wmae,wma,wmw,cmwa,cpaa,cpa,cpwv,cpwl,rhoa,rhowl,ta,tref,dhw,dhw0,antoine)
+    antoine = Antoine(T(A),T(B),T(C))
+    return Air{T}(T(wmae),T(wma),T(wmw),T(cmwa),T(cpaa),T(cpa),T(cpwv),T(cpwl),T(rhoa),T(rhowl),T(ta),T(tref),T(dhw),T(dhw0),antoine)
 end
 
 struct ReleaseParameters{T}

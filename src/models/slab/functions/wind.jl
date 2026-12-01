@@ -1,4 +1,4 @@
-struct SLAB_Wind_Profile{F <: Number}
+struct SLAB_Wind_Profile{F <: AbstractFloat}
     z0::F
     ala0::F
     zl::F
