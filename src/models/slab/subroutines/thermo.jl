@@ -76,7 +76,13 @@ end
 
 # ╔═╡ 35b77246-45d1-465c-a5de-b4a7dc496256
 md"""
+For a transient cloud, the mass fraction is given on page 18 of the SLAB users guide
 
+```math
+m = \frac{q_s t_{sd}}{4R}
+```
+
+Where $q_s$ is the release rate, $t_{sd}$ is the duration of the release and $R = \rho B_x B_y h$
 """
 
 # ╔═╡ 4ca2fc88-df84-40ee-b7bb-8e18fddb2cea
@@ -104,7 +110,7 @@ This calculation is done from a mass balance on the plume and, if one assumes no
 """
 
 # ╔═╡ 23306e15-17d6-4538-b218-336528c95a92
-@inline function transported_vapour_mass_fraction(total_mass_fraction,
+@inline function vapour_mass_fraction(total_mass_fraction,
 					curr::IntegratedStep,
 					last::PlumeState)
 	m = total_mass_fraction
@@ -115,8 +121,80 @@ This calculation is done from a mass balance on the plume and, if one assumes no
     return m + (Rₒ/R)*(mₑᵥₒ - mₒ)
 end
 
+# ╔═╡ 09586e1e-28c1-452b-8c99-bbb970d82ece
+md"""
+## Cross-wind averaged water mass fractions
+
+The cross-wind averaged mass fraction of water in the plume, $m_w$ is given by equation 40a (page 28) in the SLAB User's Guide
+
+```math
+m_{w} = (1-m) m_{wa}
+```
+
+Where $m$ is the total mass fraction of the released substance and $m_{wa}$ is the total mass fraction of water in ambient air.
+
+The plume is assumed to be made of three components: the released substance, with total mass fraction $m$, entrained dry air, and entrained water that originally came from ambient air. The dry air and water has total mass fraction $1-m$ and has the same ratio of dry air/water as ambient air because that is where it came from.
+
+"""
+
+# ╔═╡ 3fe16300-7c9d-42e2-846b-7aee12baf839
+@inline function total_water_mass_fraction(total_mass_fraction,
+					p::ReleaseParameters)
+	m_wa = p.ambient_air.cmwa # mass fraction water in ambient air
+	m = total_mass_fraction
+	return (1-m)*m_wa
+end
+
+# ╔═╡ 31676b7c-3822-4a27-abab-881da22df212
+md"""
+The cross-wind averaged mass fraction of water which is in the vapour phase, $m_{wv}$ is given by equation 40c (page 29) in the SLAB User's Guide
+
+```math
+m_{wv} = m_w + \frac{R_0}{R} \left(m_{wv0} - m_{w0} \right) + \delta m_{wpc}
+```
+
+where subscript 0 indicates the value for the previous accepted integration step and $\delta m_{wpc}$ is the change in water vapour mass fraction due to phase change during the current step.
+
+This calculation is done from a mass balance on the plume and, if one assumes no additional phase change in the current integration step, gives the *transported* water mass fraction
+"""
+
+# ╔═╡ f30ea944-57ec-4d13-9c7b-18aecc6c1aca
+@inline function water_vapour_mass_fraction(total_water_mass_fraction,
+					curr::IntegratedStep,
+					last::PlumeState; δm=0)
+	m_w = total_water_mass_fraction
+	R₀ = last.integrated.r
+    R = curr.r
+    m_wv₀ = last.thermo.cmwv # mass fraction water vapour, previous step
+    m_w₀ = last.thermo.cmw # total mass fraction previous step
+    return m_w + (R₀/R)*(m_wv₀ - m_w₀) + δm
+end
+
+# ╔═╡ c5635f10-04b9-4f14-bde5-f3be2d05ed03
+md"""
+## Cross-wind averaged dry air mass fraction
+
+The cross-wind averaged mass fraction of dry air in the plume, $m_{da}$ is given by equation 40b (page 29) in the SLAB User's Guide
+
+```math
+m_{da} = \left( 1 -m \right) \left( 1 - m_{wa} \right)
+```
+
+The plume is assumed to be made of three components: the released substance, with total mass fraction $m$, entrained dry air, $m_{da}$, and entrained water that originally came from ambient air. The dry air and water has total mass fraction $1-m$ and has the same ratio of dry air/water as ambient air because that is where it came from.
+"""
+
+# ╔═╡ 994492cf-6d83-46f7-b712-d6547d453414
+@inline function dry_air_mass_fraction(total_mass_fraction,
+					p::ReleaseParameters)
+	m_wa = p.ambient_air.cmwa # mass fraction water in ambient air
+	m = total_mass_fraction
+	return (1-m)*(1-m_wa)
+end
+
 # ╔═╡ be26c441-1d7c-4458-9e3a-63b6df78299c
 md"""
+## Thermodynamic vapour mass fractions
+
 Suppose the plume is a two-phase mixture with three components: the primary component *p* and an other component *o*, both of which can be either in the vapour phase, or liquid phase, and dry air *da*
 
 ```math
@@ -147,6 +225,19 @@ m_{pv}^{\prime} = \alpha \frac{f^\prime}{\left(1-f\right)^2}
 
 This is the *thermal* vapour mass fraction, which is clamped such that $0 \le m_{pv} \le m_p$
 """
+
+# ╔═╡ b3b1e263-65df-4177-bf54-bbb7a6f00669
+@inline function mv_∂mv(phase::AllVapour,
+					total_mass_fraction,
+					other_vapour_mass_fraction,
+					dry_air_mass_fraction,
+					temperature,
+					primary_molar_mass,
+					other_molar_mass,
+					dry_air_molar_mass,
+					a::Antoine)
+	return total_mass_fraction, zero(total_mass_fraction)
+end
 
 # ╔═╡ bcb589bd-4c5d-41ac-b0bf-2abd1a4fa75a
 @inline function mv_∂mv(phase::TwoPhase,
@@ -193,121 +284,6 @@ This is the *thermal* vapour mass fraction, which is clamped such that $0 \le m_
 	return mᵥ, mᵥ′
 end
 
-# ╔═╡ b3b1e263-65df-4177-bf54-bbb7a6f00669
-@inline function mv_∂mv(phase::AllVapour,
-					total_mass_fraction,
-					other_vapour_mass_fraction,
-					dry_air_mass_fraction,
-					temperature,
-					primary_molar_mass,
-					other_molar_mass,
-					dry_air_molar_mass,
-					a::Antoine)
-	return total_mass_fraction, zero(total_mass_fraction)
-end
-
-# ╔═╡ 3d72606c-baca-447f-b9e2-421894128f7e
-md"""
-The *thermal* water vapour mass fraction follows the same definition as above, but with *primary* and *other* swapped, and is clamped such that $0 \le m_{wv} \le m_w$
-"""
-
-# ╔═╡ c549b46b-2911-4898-bb8b-5fc176a2a231
-@inline function thermal_vapour_mass_fraction(phase::VLEPhase,
-					total_mass_fraction,
-					water_vapour_mass_fraction,
-					dry_air_mass_fraction,
-					temperature,
-					p::ReleaseParameters)
-	m_ev, _ = mv_∂mv(phase, total_mass_fraction, water_vapour_mass_fraction,
-				dry_air_mass_fraction, temperature, p.source.wms, p.ambient_air.wmw,
-				p.ambient_air.wma, p.source.antoine)
-	return clamp(m_ev,zero(m),m)
-end
-
-# ╔═╡ 09586e1e-28c1-452b-8c99-bbb970d82ece
-md"""
-## Cross-wind averaged water mass fractions
-
-The cross-wind averaged mass fraction of water in the plume, $m_w$ is given by equation 40a (page 28) in the SLAB User's Guide
-
-```math
-m_{w} = (1-m) m_{wa}
-```
-
-Where $m$ is the total mass fraction of the released substance and $m_{wa}$ is the total mass fraction of water in ambient air.
-
-The plume is assumed to be made of three components: the released substance, with total mass fraction $m$, entrained dry air, and entrained water that originally came from ambient air. The dry air and water has total mass fraction $1-m$ and has the same ratio of dry air/water as ambient air because that is where it came from.
-
-"""
-
-# ╔═╡ 3fe16300-7c9d-42e2-846b-7aee12baf839
-@inline function water_mass_fraction(total_mass_fraction,
-					p::ReleaseParameters)
-	m_wa = p.ambient_air.cmwa # mass fraction water in ambient air
-	m = total_mass_fraction
-	return (1-m)*m_wa
-end
-
-# ╔═╡ 31676b7c-3822-4a27-abab-881da22df212
-md"""
-The cross-wind averaged mass fraction of water which is in the vapour phase, $m_{wv}$ is given by equation 40c (page 29) in the SLAB User's Guide
-
-```math
-m_{wv} = m_w + \frac{R_0}{R} \left(m_{wv0} - m_{w0} \right) + \delta m_{wpc}
-```
-
-where subscript 0 indicates the value for the previous accepted integration step and $\delta m_{wpc}$ is the change in water vapour mass fraction due to phase change during the current step.
-
-This calculation is done from a mass balance on the plume and, if one assumes no additional phase change in the current integration step, gives the *transported* water mass fraction
-"""
-
-# ╔═╡ f30ea944-57ec-4d13-9c7b-18aecc6c1aca
-@inline function transported_water_vapour_mass_fraction(total_water_mass_fraction,
-					curr::IntegratedStep,
-					last::PlumeState; δm=0)
-	m_w = total_water_mass_fraction
-	R₀ = last.integrated.r
-    R = curr.r
-    m_wv₀ = last.thermo.cmwv # mass fraction water vapour, previous step
-    m_w₀ = last.thermo.cmw # total mass fraction previous step
-    return m_w + (R₀/R)*(m_wv₀ - m_w₀) + δm
-end
-
-# ╔═╡ cd254860-bc74-4caf-b7ef-6b04380d34b3
-@inline function thermal_water_vapour_mass_fraction(phase::VLEPhase, 
-					total_water_mass_fraction,
-					vapour_mass_fraction,
-					dry_air_mass_fraction,
-					temperature,
-					p::ReleaseParameters)
-	m_w = total_water_mass_fraction
-	m_wv, _ = mv_∂mv(phase, total_water_mass_fraction, vapour_mass_fraction,
-				dry_air_mass_fraction, temperature, p.ambient_air.wmw, p.source.wms,
-				p.ambient_air.wma, p.ambient_air.antoine)
-	return clamp(m_wv,zero(m_w),m_w)
-end
-
-# ╔═╡ c5635f10-04b9-4f14-bde5-f3be2d05ed03
-md"""
-## Cross-wind averaged dry air mass fraction
-
-The cross-wind averaged mass fraction of dry air in the plume, $m_{da}$ is given by equation 40b (page 29) in the SLAB User's Guide
-
-```math
-m_{da} = \left( 1 -m \right) \left( 1 - m_{wa} \right)
-```
-
-The plume is assumed to be made of three components: the released substance, with total mass fraction $m$, entrained dry air, $m_{da}$, and entrained water that originally came from ambient air. The dry air and water has total mass fraction $1-m$ and has the same ratio of dry air/water as ambient air because that is where it came from.
-"""
-
-# ╔═╡ 994492cf-6d83-46f7-b712-d6547d453414
-@inline function dry_air_mass_fraction(total_mass_fraction,
-					p::ReleaseParameters)
-	m_wa = p.ambient_air.cmwa # mass fraction water in ambient air
-	m = total_mass_fraction
-	return (1-m)*(1-m_wa)
-end
-
 # ╔═╡ 96bd7796-4465-45cb-b7b2-102e30c9a6a4
 md"""
 ## Volume Fractions
@@ -335,6 +311,51 @@ end
 # ╔═╡ 73ad5ad5-d6e6-4f35-9a31-9d77b17aa981
 md"""
 # Plume Density
+
+The plume density is the combination of the gas density (assuming an ideal gas) and the liquid density from entrained droplets of either water or the released substance. This is given in the SLAB User's Guide on page 12, equation 10
+
+```math
+\rho = { {\rho_a T_a } \over {\alpha T + \gamma T_a} }
+```
+
+Where $\alpha$ is given by
+
+```math
+\alpha = M_{ae} \left( \frac{m_{da}}{M_a} + \frac{m_{wv}}{M_w} + \frac{m_{ev}}{M_s} \right)
+```
+
+and $\gamma$ is given by
+
+```math
+\gamma = \left( \frac{\rho_a}{\rho_{wl}} \right) m_{wd} + \left( \frac{\rho_a}{\rho_{sl}} \right) m_{ed}
+```
+
+!!! note "Verifying the density equation"
+	We can verify that this equation does indeed give the plume density, starting with the definition of $\alpha$, by multiplying through the molar mass and recalling that for an ideal gas $\rho = \frac{P M}{RT}$ or $\frac{M_{ae}}{M} = \frac{\rho_a R_c T_a}{P_a} \frac{P}{\rho R_c T} = \frac{\rho_a T_a}{\rho T}$
+
+	```math
+	\alpha = M_{ae} \left( \frac{m_{da}}{M_a} + \frac{m_{wv}}{M_w} + \frac{m_{ev}}{M_s} \right) = \left( \frac{\rho_a T_a}{\rho_{da} T} \right) m_{da} + \left( \frac{\rho_a T_a}{\rho_{wv} T} \right) m_{wv} + \left( \frac{\rho_a T_a}{\rho_{sv} T} \right) m_{ev}
+	```
+
+	multiplying $\alpha$ by $\frac{T}{\rho_a T_a}$ gives
+
+	```math
+	\alpha \frac{T}{\rho_a T_a} = \frac{m_{da}}{\rho_{da}} + \frac{m_{wv}}{\rho_{wv}} + \frac{m_{ev}}{\rho_{sv}}
+	```
+
+	similarly multiplying $\gamma$ by $\frac{T}{\rho_a T_a}$ gives
+
+	```math
+	\gamma \frac{T}{\rho_a T_a} = \frac{m_{wd}}{\rho_{wl}} + \frac{m_{ed}}{\rho_{sl}}
+	```
+
+	adding these together gives
+
+	```math
+	\alpha \frac{T}{\rho_a T_a} + \gamma \frac{T}{\rho_a T_a} = \frac{m_{da}}{\rho_{da}} + \frac{m_{wv}}{\rho_{wv}} + \frac{m_{ev}}{\rho_{sv}} + \frac{m_{wd}}{\rho_{wl}} + \frac{m_{ed}}{\rho_{sl}}
+	```
+
+	which is just the definition of the density with a simple linear mixing rule.
 """
 
 # ╔═╡ c4d85963-d0b1-4331-8899-4260e188f5ca
@@ -414,10 +435,10 @@ md"""
 The SLAB model integrates the original energy balance equation to yield an equation for the average cloud temperature in terms of two energy terms (equation 3c, page 21 of the SLAB User's Guide)
 
 ```math
-T = \frac{E_{trn} + E_{pc}}{R C_p}
+T = \frac{E_{trn} + E_{pc}}{C_p}
 ```
 
-Where $E_trn$ is the *transported* energy and $E_{pc}$ is the energy due to phase change. 
+Where $E_{trn}$ is the *transported* energy and $E_{pc}$ is the energy due to phase change. 
 
 ```math
 E_{trn} = { {R_0 C_{p0} T_0 + E - E_0 + F_t} \over {R}}
@@ -520,7 +541,9 @@ The calculation of the enthalpy of vapourization at the reference point is done 
 
 # ╔═╡ a8ade6fc-3ec6-4da4-a67b-8cd6a4bcf05a
 md"""
-## Initial Phase State
+## Plume Phase
+
+### Initial Phase State
 
 SLAB performs an initial check for whether the water and released substance are both in the vapour phase by calculating two properties:
 
@@ -621,7 +644,7 @@ end
 
 # ╔═╡ 6123c60e-aee3-474c-9607-f7484e131e66
 md"""
-## Phase Consistency Checks
+### Phase Consistency Checks
 
 After solving the energy balance for a set of temperatures and vapour mass fractions, the SLAB thermo subroutine checks that these are consistent with the expected phase behaviour. For example if the temperature predicts that the released substance is entirely in the vapour phase, is this consistent with the current phase of the released substance.
 
@@ -713,9 +736,9 @@ end
 
 # ╔═╡ cc30f37c-cb46-482c-a958-e5bdb169197c
 md"""
-## Phase Equilibrium Temperature Initial Guess
+## Initial Temperature Guess
 
-If the released substance is not fully in the vapour phase, SLAB calculates an initial guess of the temperature change due to phase change (which is used for the subsequent Newton's method solve)
+If the released substance is not fully in the vapour phase, SLAB calculates an initial guess of the temperature change due to phase change (which is used for the subsequent [Newton's method solve](#Temperature-Newton-Solve))
 
 Suppose, after the change in temperature from transported energy, the plume is left out of equilibrium and some quantity of source vapour condenses, the temperature will change
 
@@ -756,18 +779,18 @@ I'm not sure if that is a typo or a further approximation. Regardless lines 2303
 
 The initial guess of $\Delta T$ is clamped to be greater than $\Delta T = {{\Delta H_{vap,0}} \over C_{p}} \left( m_{ev,t} - m \right)$ (i.e. if the entire plume changed phase)
 
-### A Note Regarding Partial Pressures
-If the partial pressure is above 1, SLAB uses a linear extrapolation (instead of the normal exponential curve). This is probably for numerical stability reasons (it might otherwise give extreme initial guesses for $\Delta T$).
-
-```math
-f(T) \approx f(T_{bp}) + f^{\prime}(T_{bp}) (T - T_{bp})
-```
-
-But since $f(T_{bp}) = 1$ (by definition):
-
-```math
-f(T) \approx 1 + f^{\prime}(T_{bp}) (T - T_{bp})
-```
+!!! note "A Note Regarding Partial Pressures"
+	If the partial pressure is above 1, SLAB uses a linear extrapolation (instead of the normal exponential curve). This is probably for numerical stability reasons (it might otherwise give extreme initial guesses for $\Delta T$).
+	
+	```math
+	f(T) \approx f(T_{bp}) + f^{\prime}(T_{bp}) (T - T_{bp})
+	```
+	
+	But since $f(T_{bp}) = 1$ (by definition):
+	
+	```math
+	f(T) \approx 1 + f^{\prime}(T_{bp}) (T - T_{bp})
+	```
 
 """
 
@@ -818,73 +841,25 @@ f(T) \approx 1 + f^{\prime}(T_{bp}) (T - T_{bp})
 	return ΔT
 end
 
-# ╔═╡ c6793b2f-3efd-4d08-9e14-7cf8150c45a7
-md"""
-## Phase Equilibrium Fixed Point Iteration
-"""
-
-# ╔═╡ ce3df08f-3a6a-4c9d-a003-9d03c827e959
-@inline function phase_equilibrium_fixed_point(initial_temperature,
-					phase::MixturePhase,
-					total_mass_fraction,
-					vapour_mass_fraction,
-					total_water_mass_fraction,
-					water_vapour_mass_fraction,
-					dry_air_mass_fraction,
-					transported_energy,
-					transported_vapour_mass_fraction,
-					transported_water_vapour_mass_fraction,
-					p::ReleaseParameters)
-
-	m = total_mass_fraction
-	m_ev = vapour_mass_fraction
-	m_evₜ = transported_vapour_mass_fraction
-	m_w = total_water_mass_fraction
-	m_wv = water_vapour_mass_fraction
-	m_wvₜ = transported_water_vapour_mass_fraction
-	m_da = dry_air_mass_fraction
-
-	Eₜᵣₙ = transported_energy
-	ΔHₑ = p.source.dhe0
-	ΔH_w= p.ambient_air.dhw0
-	T = initial_temperature
-
-    Mₐ  = p.ambient_air.wma  # Molar mass dry air
-    M_w = p.ambient_air.wmw  # Molar mass water
-    Mₛ  = p.source.wms       # Molar mass released substance
-
-	release = phase.release
-	water = phase.water
-	
-	# dilution factor α
-	m_ev = clamp(m_ev, zero(m), m)
-	m_wv = clamp(m_wv, zero(m_w), m_w)
-	α = m_da/Mₐ + m_wv/M_w + m_ev/Mₛ
-
-	if phase.release == AllVapour()
-		m_ev = m
-	else
-		f = psat(T, p.source.antoine)
-		m_ev = clamp(α*Mₛ*f, zero(m), m)
-	end
-
-	if phase.water == AllVapour()
-		m_wv = m_w
-	else
-		g = psat(T, p.ambient_air.antoine)
-		m_wv = clamp(α*M_w*g, zero(m_w), m_w)
-	end
-
-	Cₚ = total_specific_heat(m_da,m_wv,m_w-m_wv,m_ev,m-m_ev,p)
-	T = (Eₜᵣₙ + ΔHₑ*(m_evₜ - m_ev) + ΔH_w*(m_wvₜ - m_wv))/Cₚ
-	
-	return T, m_ev, m_wv
-end
-
 # ╔═╡ ea6654ef-4fac-49da-9981-397239907333
 md"""
-## Phase Equilibrium Temperature Newton Solve
+## Temperature Newton Solve
 
+The SLAB `thermo` subroutine uses Newton's method to iterate on the temperature using the [thermodynamic vapour mass fractions](#Thermodynamic-vapour-mass-fractions) to calculate the vapour mass fraction for the released substance and water at the previous temperature -- using a non-physical linear extension if the solve leaves the phase envelope -- then uses those mass fractions to calculate a new temperature from [the energy balance](#Transported-Energy), where $E_{pc}$ is given by
+
+```math
+E_{pc} = \Delta H_e \left( m_{ev,t} - m_{ev} \right) + \Delta H_w \left( m_{wv,t} - m_{wv} \right)
+```
+
+such that
+
+```math
+T = \frac{E_{trn} + E_{pc}}{C_p}
+```
+
+The gradients for the thermodynamic vapour mass fractions and heat capacity are used to construct the gradient of the temperature residual, and the classic Newton's method update rule is iterated until the difference between successive temperatures is below the absolute error (or the max iterations is achieved).
+
+It is worth noting that the concentrations are not confined to any particular error bounds. It is possible for the concentrations to change from one iteration to the next in a way that has a large relative error but leads to a small absolute error in temperature.
 """
 
 # ╔═╡ 0fab0d71-a212-43ea-9f7c-7c5519ce99c9
@@ -960,9 +935,93 @@ md"""
 	return Tᵢ₊₁, m_ev, m_wv
 end
 
+# ╔═╡ c6793b2f-3efd-4d08-9e14-7cf8150c45a7
+md"""
+## Fixed Point Iteration
+
+After the temperature solve, the `thermo` subroutine performs a single pass of a fixed point iteration
+
+```math
+	\alpha_i = \frac{m_{da}}{M_a} + \frac{m_{wv,i}}{M_w} + \frac{m_{ev,i}}{M_s}
+```
+
+```math
+	m_{ev,i+1} = M_s α_{i}  f(T_{i})
+```
+
+```math
+	m_{wv,i+1} = M_w α_{i}  g(T_{i})
+```
+
+```math
+	T_{i+1} = { {E_{trn} + E_{pc,i+1} } \over C_{p,i+1} }
+```
+"""
+
+# ╔═╡ ce3df08f-3a6a-4c9d-a003-9d03c827e959
+@inline function phase_equilibrium_fixed_point(initial_temperature,
+					phase::MixturePhase,
+					total_mass_fraction,
+					vapour_mass_fraction,
+					total_water_mass_fraction,
+					water_vapour_mass_fraction,
+					dry_air_mass_fraction,
+					transported_energy,
+					transported_vapour_mass_fraction,
+					transported_water_vapour_mass_fraction,
+					p::ReleaseParameters)
+
+	m = total_mass_fraction
+	m_ev = vapour_mass_fraction
+	m_evₜ = transported_vapour_mass_fraction
+	m_w = total_water_mass_fraction
+	m_wv = water_vapour_mass_fraction
+	m_wvₜ = transported_water_vapour_mass_fraction
+	m_da = dry_air_mass_fraction
+
+	Eₜᵣₙ = transported_energy
+	ΔHₑ = p.source.dhe0
+	ΔH_w= p.ambient_air.dhw0
+	T = initial_temperature
+
+    Mₐ  = p.ambient_air.wma  # Molar mass dry air
+    M_w = p.ambient_air.wmw  # Molar mass water
+    Mₛ  = p.source.wms       # Molar mass released substance
+
+	release = phase.release
+	water = phase.water
+	
+	# dilution factor α
+	m_ev = clamp(m_ev, zero(m), m)
+	m_wv = clamp(m_wv, zero(m_w), m_w)
+	α = m_da/Mₐ + m_wv/M_w + m_ev/Mₛ
+
+	if phase.release == AllVapour()
+		m_ev = m
+	else
+		f = psat(T, p.source.antoine)
+		m_ev = clamp(α*Mₛ*f, zero(m), m)
+	end
+
+	if phase.water == AllVapour()
+		m_wv = m_w
+	else
+		g = psat(T, p.ambient_air.antoine)
+		m_wv = clamp(α*M_w*g, zero(m_w), m_w)
+	end
+
+	Cₚ = total_specific_heat(m_da,m_wv,m_w-m_wv,m_ev,m-m_ev,p)
+	T = (Eₜᵣₙ + ΔHₑ*(m_evₜ - m_ev) + ΔH_w*(m_wvₜ - m_wv))/Cₚ
+	
+	return T, m_ev, m_wv
+end
+
 # ╔═╡ 63c420a5-77b3-45b7-b51e-f3cd884ef268
 md"""
 ## Complete Phase Equilibrium Solve
+
+The complete phase equilibrium solve attempts a Newton's solve followed by a single pass of the fixed point iteration. At which point the phase consistency checks are run. If the phase of the plume has changed -- either the released substance or water changed from being a two phase mixture to an all vapour phase or vice versa -- this results in a failure of the convergence test and the solve is attempted one more time with the new expected phase state.
+
 """
 
 # ╔═╡ f26ad52a-017c-439c-8535-fca37bf000e1
@@ -1016,6 +1075,10 @@ end
 # ╔═╡ d1f44862-91ae-41e6-bfbc-a1fb31718ceb
 md"""
 ### Legacy Phase Equilibrium Restart
+
+The fortran implementation of SLAB contains an error. It combines what I call the [Phase Consistency Checks](#Phase-Consistency-Checks) with the [Fixed Point Iteration](#Fixed-Point-Iteration) and in the process it can end up in a state where, if the Newton solve must be run again, it starts with either a substance vapour pressure or water vapour pressure using the temperature from *before* the fixed point iteration and the derivatives of the vapour pressures are calculated with mismatched temperatures. It is a numerical error.
+
+For testing and comparison with other SLAB output this behaviour is preserved in the `legacy_restart` function.
 """
 
 # ╔═╡ aa3c3201-f29e-4e31-b6f9-bcb459388491
@@ -1135,11 +1198,7 @@ end
 
 		test_2, final_phase, stale_values = two_phase_check(final_phase,m,m_ev,m_w,m_wv,
 					m_da,T₁,T₂,p)
-	
-		is_converged = test_1 && test_2
 
-		# Keep the final consistency result inspectable; the legacy solver
-		# does not restart again after this compatibility restart.
 		return T₂, m_ev, m_wv, final_phase
 	else
 		# Continue Newton's method iteration
@@ -1153,7 +1212,9 @@ end
 
 # ╔═╡ 7b00b2d9-bf93-4270-b649-86a769847a70
 md"""
-### Phase Convergence
+## Phase Convergence
+
+Calculating an initial guess and performing the phase equilibrium solve are rolled up into `phase_convergence`. In the case where the plume starts with both the released substance and water in the all vapour state, the phase equilibrium can be skipped entirely.
 """
 
 # ╔═╡ 788e97da-9833-431e-b4c5-9d02bbc4b1d4
@@ -1245,6 +1306,10 @@ end
 # ╔═╡ 02f18a27-7032-4d09-8820-3641f31c70ce
 md"""
 # Final Subroutines
+
+The original `thermo` routine used integer flags to determine what the program state which was calling the subroutine -- steady state or transient integration, type of release, etc.
+
+Specialized functions are given here to eliminate these largely redundant checks.
 """
 
 # ╔═╡ 1f0c08f7-2651-4832-8e8a-6af6fcb70554
@@ -1260,12 +1325,12 @@ function steady_state_thermo(x,
     
 	# calculate the mass fractions of the plume
     m = total_mass_fraction(x, curr, p)
-    m_w = water_mass_fraction(m, p)
+    m_w = total_water_mass_fraction(m, p)
     m_da = dry_air_mass_fraction(m, p)
 
     # vapour phase concentrations from transport and dilution of the plume
-    m_wvₜ = transported_water_vapour_mass_fraction(m_w, curr, last)
-    m_evₜ = transported_vapour_mass_fraction(m, curr, last)
+    m_wvₜ = water_vapour_mass_fraction(m_w, curr, last)
+    m_evₜ = vapour_mass_fraction(m, curr, last)
    
     # temperature from transported energy
     Eₜᵣₙ = transported_energy(m, curr, last, p)
@@ -1294,12 +1359,12 @@ function transient_thermo(t,
     
 	# calculate the mass fractions of the plume
     m = transient_mass_fraction(t, curr, p)
-    m_w = water_mass_fraction(m, p)
+    m_w = total_water_mass_fraction(m, p)
     m_da = dry_air_mass_fraction(m, p)
 
     # vapour phase concentrations from transport and dilution of the plume
-    m_wvₜ = transported_water_vapour_mass_fraction(m_w, curr, last)
-    m_evₜ = transported_vapour_mass_fraction(m, curr, last)
+    m_wvₜ = water_vapour_mass_fraction(m_w, curr, last)
+    m_evₜ = vapour_mass_fraction(m, curr, last)
    
     # temperature from transported energy
     Eₜᵣₙ = transported_energy(m, curr, last, p)
@@ -1661,25 +1726,22 @@ uuid = "23338594-aafe-5451-b93e-139f81909106"
 # ╟─0f3358c6-99ee-4fd7-8962-5aa211c09960
 # ╟─b403b73b-7515-4222-bb09-74b228546eb8
 # ╠═5bee5899-54ef-4a31-a535-7eafe3408cd7
-# ╠═35b77246-45d1-465c-a5de-b4a7dc496256
+# ╟─35b77246-45d1-465c-a5de-b4a7dc496256
 # ╠═4ca2fc88-df84-40ee-b7bb-8e18fddb2cea
 # ╟─793d5460-5d70-422f-857b-1d0483bc9cd4
 # ╠═23306e15-17d6-4538-b218-336528c95a92
-# ╟─be26c441-1d7c-4458-9e3a-63b6df78299c
-# ╠═bcb589bd-4c5d-41ac-b0bf-2abd1a4fa75a
-# ╠═b3b1e263-65df-4177-bf54-bbb7a6f00669
-# ╟─3d72606c-baca-447f-b9e2-421894128f7e
-# ╠═c549b46b-2911-4898-bb8b-5fc176a2a231
 # ╟─09586e1e-28c1-452b-8c99-bbb970d82ece
 # ╠═3fe16300-7c9d-42e2-846b-7aee12baf839
 # ╟─31676b7c-3822-4a27-abab-881da22df212
 # ╠═f30ea944-57ec-4d13-9c7b-18aecc6c1aca
-# ╠═cd254860-bc74-4caf-b7ef-6b04380d34b3
 # ╟─c5635f10-04b9-4f14-bde5-f3be2d05ed03
 # ╠═994492cf-6d83-46f7-b712-d6547d453414
+# ╟─be26c441-1d7c-4458-9e3a-63b6df78299c
+# ╠═b3b1e263-65df-4177-bf54-bbb7a6f00669
+# ╠═bcb589bd-4c5d-41ac-b0bf-2abd1a4fa75a
 # ╟─96bd7796-4465-45cb-b7b2-102e30c9a6a4
 # ╠═9c751efa-7ea4-4d1e-8ead-6ce17f029f1e
-# ╠═73ad5ad5-d6e6-4f35-9a31-9d77b17aa981
+# ╟─73ad5ad5-d6e6-4f35-9a31-9d77b17aa981
 # ╠═c4d85963-d0b1-4331-8899-4260e188f5ca
 # ╟─a3361184-40ab-4374-9d1d-94a5635ae620
 # ╠═2794e095-3884-479b-b4e6-d2d7252aaee4
@@ -1696,11 +1758,11 @@ uuid = "23338594-aafe-5451-b93e-139f81909106"
 # ╠═2788213e-aa7a-4d3d-b976-5f0b24e40024
 # ╟─cc30f37c-cb46-482c-a958-e5bdb169197c
 # ╠═eaa159cb-d574-476b-8efe-357c01474e41
-# ╠═c6793b2f-3efd-4d08-9e14-7cf8150c45a7
-# ╠═ce3df08f-3a6a-4c9d-a003-9d03c827e959
-# ╠═ea6654ef-4fac-49da-9981-397239907333
+# ╟─ea6654ef-4fac-49da-9981-397239907333
 # ╠═0fab0d71-a212-43ea-9f7c-7c5519ce99c9
-# ╠═63c420a5-77b3-45b7-b51e-f3cd884ef268
+# ╟─c6793b2f-3efd-4d08-9e14-7cf8150c45a7
+# ╠═ce3df08f-3a6a-4c9d-a003-9d03c827e959
+# ╟─63c420a5-77b3-45b7-b51e-f3cd884ef268
 # ╠═f26ad52a-017c-439c-8535-fca37bf000e1
 # ╟─d1f44862-91ae-41e6-bfbc-a1fb31718ceb
 # ╠═aa3c3201-f29e-4e31-b6f9-bcb459388491
