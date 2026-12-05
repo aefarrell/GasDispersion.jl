@@ -2,11 +2,7 @@ __precompile__()
 
 module slab
 
-using OrdinaryDiffEqCore: ODEProblem, solve, OrdinaryDiffEqAlgorithm, 
-                          DiscreteCallback, CallbackSet, terminate!
-using DiffEqCallbacks: SavedValues, SavingCallback
 using DataInterpolations: AkimaInterpolation
-using StaticArrays
 
 export SLAB_Input, SLAB_Output
 export SLABLegacySolver

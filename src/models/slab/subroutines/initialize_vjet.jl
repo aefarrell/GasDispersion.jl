@@ -117,7 +117,7 @@ if rho > rhoa
 
     # call thermo
     timn, rmi = 0.0, 0.0 # these need to be initialized for thermo, but not used
-    cm,cv,cmw,cmwv,cmev,t,rho,_cp = _slab_sub_thermo(params,idpf,xn,timn,rmi,
+    cm,cv,cmw,cmwv,cmev,t,rho,_cp = _slab_sub_new_ss_thermo(params,idpf,xn,timn,rmi,
                                      t0,cmev0,cm0,cmw0,cmwv0,cp0,r,r0,sft,bse)
     
 

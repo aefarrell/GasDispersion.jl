@@ -154,7 +154,7 @@ function _slab_int_transient!(vecs::SLAB_Vecs{F,A},vars::SLAB_Loop_Init{I,F},
                 xn,bbv,bv,bbvx,bvx,zc,r,g,gw,gx,sft,sfu,sfx,sfy,sfz = _slab_sub_solvepf(params,dy,x,bbv0,bv0,bbvx0,bvx0,zc0,r0,h)
                 
                 #call thermo
-                cm,cv,cmw,cmwv,cmev,t,rho,_cp = _slab_sub_thermo(params,idpf,xn,timn,rmi,
+                cm,cv,cmw,cmwv,cmev,t,rho,_cp = _slab_sub_new_trans_thermo(params,idpf,xn,timn,rmi,
                                                  t0,cmev0,cm0,cmw0,cmwv0,cp0,r,r0,sft,bse)
                 
                 #call evalpf

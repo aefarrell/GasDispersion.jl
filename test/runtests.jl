@@ -44,7 +44,6 @@ if GROUP ∈ ["All", "Base", "SLAB"]
 
     # testing full expected behaviour of SLAB
     include("models/slab_tests.jl")
-    include("models/slab_steady_rhs_tests.jl")
 end
 
 if GROUP ∈ ["All", "Ext"] && VERSION ∈ ["1","latest","nightly"]

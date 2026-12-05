@@ -1,6 +1,7 @@
 struct Source{T<:AbstractFloat}
     bse::T   # B_{se} effective source half-width
     qs::T    # q_s source mass emission rate
+    tsd::T   # t_sd time at which the release ends
     wms::T   # M_s molar mass of released species
     cps::T   # C_{ps} specific heat capacity of released species
     cpsl::T  # C_{psl} specific heat capacity of released species in liquid phase
@@ -12,9 +13,9 @@ struct Source{T<:AbstractFloat}
     antoine::Antoine{T} # Antoine equation parameters for the source species
 end
 
-function Source(bse, qs, wms, cps, cpsl, rhosl, ts, tbp, dhe, antoine::Antoine{T}) where T
+function Source(bse, qs, tsd, wms, cps, cpsl, rhosl, ts, tbp, dhe, antoine::Antoine{T}) where T
     dhe0 = dhe + tbp*(cpsl-cps)
-    return Source{T}(T(bse), T(qs), T(wms), T(cps), T(cpsl), T(rhosl), T(ts), T(tbp), T(dhe), T(dhe0), antoine)
+    return Source{T}(T(bse), T(qs), T(tsd), T(wms), T(cps), T(cpsl), T(rhosl), T(ts), T(tbp), T(dhe), T(dhe0), antoine)
 end
 
 struct Air{T<:AbstractFloat}
