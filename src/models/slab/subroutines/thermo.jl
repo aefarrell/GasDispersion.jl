@@ -706,7 +706,7 @@ end
 		is_converged = false
 	end
 
-	stale_values = (; release=stale_release, water=stale_water, T)
+	stale_values = (; release=stale_release, water=stale_water, T=T)
 		
 	return is_converged, MixturePhase(release_phase,water_phase), stale_values
 end

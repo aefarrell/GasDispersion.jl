@@ -47,7 +47,7 @@ function _slab_editcc_point(params::SLAB_Params, x, x0, zc, h, b, beta, uab, cm,
     voln = bbx*bbc*h*cv
     vold = 4*sqrt(2*pi)*bx*b*sig
     cc = vold != 0 ? voln/vold : 0.0
-    return (; cc,betac,sig,bbc)
+    return (; cc=cc, betac=betac, sig=sig, bbc=bbc)
 end
 
 function editcc(vecs::SLAB_Vecs{F,A}, params::SLAB_Params{I,F,A}, mffm::I) where {I <: Integer, F <: AbstractFloat, A <: AbstractVector}

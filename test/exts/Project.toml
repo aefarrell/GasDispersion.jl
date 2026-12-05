@@ -1,0 +1,9 @@
+[deps]
+Clapeyron = "7c7805af-46cc-48c9-995b-ed0ed2dc909a"
+GasDispersion = "ac6af613-5479-4178-853e-9d66de417193"
+
+[sources]
+GasDispersion = {path = "/home/allan/Projects/Gas Dispersion/GasDispersion/"}
+
+[compat]
+Clapeyron = "0.6"

@@ -3,6 +3,7 @@
 *.jl.mem
 /Manifest.toml
 /test/Manifest.toml
+/test/exts/Manifest.toml
 /docs/Manifest.toml
 /examples/.ipynb_checkpoints/
 /docs/build/

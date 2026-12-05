@@ -2,8 +2,6 @@ using Test, Documenter, GasDispersion
 using DelimitedFiles: readdlm
 
 const GROUP = get(ENV,"GROUP","All")
-#const GROUP = "SLAB_THERMO" # change back after testing
-const VERSION = get(ENV,"VERSION","latest")
 
 if GROUP ∈ ["All", "Base"]
     @testset "GasDispersion.jl tests" begin
@@ -46,15 +44,22 @@ if GROUP ∈ ["All", "Base", "SLAB"]
     include("models/slab_tests.jl")
 end
 
-if GROUP ∈ ["All", "Ext"] && VERSION ∈ ["1","latest","nightly"]
-    # this feels kind of janky to me, but it stops versions <1.9
-    # from trying to run the Clapeyron extension
-    using Clapeyron
-    include("exts/clapeyron_ext_tests.jl")
-end
-
 # some doc tests don't work with julia 1.3, because of Documenter
 # but I still want to run them in the tests sometimes
-if GROUP ∈ ["All", "Doc"] && VERSION != "1.3"
+if GROUP ∈ ["All", "Doc"] && VERSION >= v"1.4"
     doctest(GasDispersion, fix=false)
+end
+
+# package extension tests only run on versions that can use
+# package extensions
+if GROUP ∈ ["All", "Ext"] && VERSION >= v"1.9"
+    proj_root = normpath(joinpath(@__DIR__, ".."))
+    ext_test_dir = joinpath(@__DIR__, "exts")
+    
+    import Pkg
+    Pkg.activate(ext_test_dir)
+    Pkg.develop(path=proj_root)
+    Pkg.instantiate()
+
+    include(joinpath(ext_test_dir,"clapeyron_ext_tests.jl"))
 end
