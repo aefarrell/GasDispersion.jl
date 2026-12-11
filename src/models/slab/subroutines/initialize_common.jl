@@ -133,10 +133,10 @@ ufp = phm*(1 - zt/hmx)/zt
 cu1 = (2*uf - zt*ufp)/zt
 cu2 = (zt*ufp - uf)/(zt*zt)
 
-_wp = SLAB_Wind_Profile(z0,ala0,zl,hmx,zt,cu1,cu2)
-
 #c  calculatre friction velocity
-uastr = xk*ua/_slab_uafn(za,_wp)
+uastr = xk*ua/_slab_uafn(za,z0,ala0,zl,hmx,zt,cu1,cu2)
+
+_wp = WindProfile(z0,ala0,zl,hmx,zt,cu1,cu2,uastr,xk)
 
 _met = SLAB_Ambient_Met_Props(wmae,cpaa,rhoa,za,pa,ua,ta,rh,uastr,stab,ala,z0,stb,
              phimi,phgam,cmwa,cmdaa)

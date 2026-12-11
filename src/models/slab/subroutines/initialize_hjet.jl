@@ -1,4 +1,4 @@
-function _slab_init_hjet_400!(vecs::SLAB_Vecs, _met::SLAB_Ambient_Met_Props, _wp::SLAB_Wind_Profile, 
+function _slab_init_hjet_400!(vecs::SLAB_Vecs, _met::SLAB_Ambient_Met_Props, _wp::WindProfile, 
                               _othr::SLAB_Other_Params, _spl::SLAB_Spill_Chars, mffm::I, bb::F, 
                               rho::F, rhoa::F, h::F, htp::F, alfg::F, t0::F, cm0::F, cv0::F, cmw0::F, 
                               cmwv0::F, cmev0::F, zc::F) where { I <: Integer, F <: AbstractFloat}
@@ -160,7 +160,7 @@ if hs > (hmx-bs)
 end
 
 uastr = _met.uastr
-uaz2 = (uastr/xk)*_slab_uafn(2.0,_wp)
+uaz2 = windspeed(2.0,_wp)
 tffm = xffm/uaz2
 
 if xffm < 2.0

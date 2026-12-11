@@ -160,7 +160,7 @@ struct SLAB_Params{I <:Integer, F <: Number, A <: AbstractVector{F}}
     fld::SLAB_Field_Params{F,A}
     met::SLAB_Ambient_Met_Props{F}
     xtra::SLAB_Additional_Params{I,F}
-    wps::SLAB_Wind_Profile{F}
+    wps::WindProfile{F}
     othr::SLAB_Other_Params{F}
 end
 

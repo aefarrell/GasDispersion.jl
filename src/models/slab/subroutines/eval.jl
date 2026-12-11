@@ -15,7 +15,7 @@ function _slab_sub_eval(p::SLAB_Params,xn,alfg,sru0,zc,h0,u0,uab0,b0,bb0,r,r0,bv
     utm3 = 0.0
 
     #c   calculate downwind velocity
-    u1 = (uastr/xk)*_slab_uafn(htp0,p.wps)
+    u1 = windspeed(htp0,p.wps)
     u = u0
     bb = bb0 + bbv - bbv0
     h = r/(rho*u*bb)
@@ -49,8 +49,8 @@ function _slab_sub_eval(p::SLAB_Params,xn,alfg,sru0,zc,h0,u0,uab0,b0,bb0,r,r0,bv
         end
 
         htph = 0.5*(htp0 + htp)
-        u12 = (uastr/xk)*_slab_uafn(htph,p.wps)
-        u2 = (uastr/xk)*_slab_uafn(htp,p.wps)
+        u12 = windspeed(htph,p.wps)
+        u2 = windspeed(htp,p.wps)
         uab = (htp0*uab0+(u1+4*u12+u2)*(htp-htp0)/6)/htp
 
         if uab > u2
@@ -123,8 +123,8 @@ function _slab_sub_eval(p::SLAB_Params,xn,alfg,sru0,zc,h0,u0,uab0,b0,bb0,r,r0,bv
     end
 
     htph = .5*(htp0+htp)
-    u12 = (uastr/xk)*_slab_uafn(htph,p.wps)
-    u2 = (uastr/xk)*_slab_uafn(htp,p.wps)
+    u12 = windspeed(htph,p.wps)
+    u2 = windspeed(htp,p.wps)
     uab = (htp0*uab0+(u1+4*u12+u2)*(htp-htp0)/6)/htp
 
     if uab > u2

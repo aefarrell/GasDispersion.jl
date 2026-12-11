@@ -1,4 +1,4 @@
-struct SLAB_Wind_Profile{F <: AbstractFloat}
+struct WindProfile{F <: AbstractFloat}
     z0::F
     ala0::F
     zl::F
@@ -6,6 +6,8 @@ struct SLAB_Wind_Profile{F <: AbstractFloat}
     zt::F
     cu1::F
     cu2::F
+    uastr::F
+    xk::F
 end
 
 # original SLAB wind profile function
@@ -31,6 +33,9 @@ function _slab_uafn(z,z0,ala0,zl,hmx,zt,cu1,cu2)
     return uatm
 end
 
-_slab_uafn(z,wp::SLAB_Wind_Profile) = _slab_uafn(z,wp.z0,wp.ala0,wp.zl,
-                                                 wp.hmx,wp.zt,wp.cu1,
-                                                 wp.cu2)
+_slab_uafn(z,wp::WindProfile) = _slab_uafn(z,wp.z0,wp.ala0,wp.zl,
+                                           wp.hmx,wp.zt,wp.cu1,
+                                           wp.cu2)
+
+
+windspeed(z,wp::WindProfile) = (wp.uastr/wp.xk)*_slab_uafn(z,wp)

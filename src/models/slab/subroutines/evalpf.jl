@@ -12,7 +12,7 @@ function _slab_sub_evalpf(p::SLAB_Params,sru0,zc,h0,rho,rho0,bb0,b0,bbx0,bx0,r,r
     
     #c  coupled velocity, height and average ambient velocity calculation
 
-    u1 = (uastr/xk)*_slab_uafn(htp0,p.wps)
+    u1 = windspeed(htp0,p.wps)
     gey = bbx0*h0/(h0*(bbx0+bb0) + 2*bb0*bbx0)
     gex = (bb0/bbx0)*gey
     rey = (rho0/rho)^gey
@@ -44,8 +44,8 @@ function _slab_sub_evalpf(p::SLAB_Params,sru0,zc,h0,rho,rho0,bb0,b0,bbx0,bx0,r,r
     end
 
     htph = .5*(htp0+htp)
-    u12 = (uastr/xk)*_slab_uafn(htph,p.wps)
-    u2 = (uastr/xk)*_slab_uafn(htp,p.wps)
+    u12 = windspeed(htph,p.wps)
+    u2 = windspeed(htp,p.wps)
     uab = (htp0*uab0+(u1 + 4*u12+u2)*(htp-htp0)/6.)/htp
 
     if sfu == 0.0

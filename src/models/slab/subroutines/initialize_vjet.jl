@@ -26,7 +26,7 @@ end
 
 # calculate friction velocity
 uastr = _met.uastr
-uaz2 = (uastr/xk)*_slab_uafn(2.0,_wp)
+uaz2 = windspeed(2.0,_wp)
 tffm = xffm/uaz2
 cf0 = uastr/uaz2
 rcf = sqrt(cf0/cf00)
@@ -73,7 +73,7 @@ _othr = SLAB_Other_Params(tgon,bse,hrf,urf,cf0,rcf,tau0,at0,afa)
 
 # c plume rise calculation
 hsu = max(hs,1.0) # if (hs .lt. 1.0) hsu = 1.0
-uahs = (uastr/xk)*_slab_uafn(hsu,_wp)
+uahs = windspeed(hsu,_wp)
 betu = 0.4 + 1.2*uahs/ws
 hprm = 1.0363*ws*bs/(betu*sqrt(uahs*uastr))
 h67 = hprm^0.85714
@@ -134,7 +134,7 @@ if rho > rhoa
     dxpr = xpr/(msfm-1.0)
 
     zcr = hs + hpr
-    uab = (uastr/xk)*_slab_uafn(zcr,_wp)
+    uab = windspeed(zcr,_wp)
     cfpr = 3.0*(2.0 + (xpr/bs))*cf1
     cmpr = sqrt((1.0 - cm)^2 + 4.0*cm*cfpr)
     cupr = 0.5*uab/(1.0 - cfpr)
@@ -391,7 +391,7 @@ else
     # hs = hs + hpr
     # hs = min(hs, hmx - bs) # if (hs .gt. (hmx-bs))  hs = hmx-bs
 
-    # us = (uastr/xk)*_slab_uafn(hs,_wp)
+    # us = windspeed(hs,_wp)
     # ws = 0.0
     # rho = rhoa
     # rhos = rhoa # need to update rhos in _rgps
