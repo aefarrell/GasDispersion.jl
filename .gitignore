@@ -9,3 +9,4 @@
 /docs/build/
 /notebooks/
 /test/test_data/checkpoint*
+/test/testutils

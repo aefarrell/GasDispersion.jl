@@ -9,7 +9,7 @@ struct Antoine{F <: AbstractFloat}
 end
 
 function psat(T, antoine::Antoine)
-    # calculates the saturation vapor pressure of water at temperature T
+    # calculates the saturation vapor partial pressure temperature T
     # using the Antoine equation
     A = antoine.A
     B = antoine.B
@@ -18,7 +18,7 @@ function psat(T, antoine::Antoine)
 end
 
 function ∂psat_∂T(T, antoine::Antoine)
-    # calculates the derivative of the saturation vapor pressure of water
+    # calculates the derivative of the saturation vapor partial pressure
     # with respect to temperature at temperature T using the Antoine equation
     B = antoine.B
     C = antoine.C
@@ -28,6 +28,7 @@ end
 function inv_psat(p, antoine::Antoine)
     # calculates the temperature at which the saturation vapor pressure
     # is equal to p using the inverse of the Antoine equation
+    @assert p>0 "Vapour partial pressuure must be postive, got p=$(p)"
     A = antoine.A
     B = antoine.B
     C = antoine.C

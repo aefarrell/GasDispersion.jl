@@ -1325,7 +1325,9 @@ function steady_state_thermo(x,
     abs_error = opt.thermo_abs_error
     
 	# calculate the mass fractions of the plume
-    m = total_mass_fraction(x, curr, p)
+	qₛ = p.source.qs
+	R  = curr.r
+	m  = qₛ/(2R)
     m_w = total_water_mass_fraction(m, p)
     m_da = dry_air_mass_fraction(m, p)
 
