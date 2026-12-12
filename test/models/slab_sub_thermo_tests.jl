@@ -1,5 +1,5 @@
-import GasDispersion.slab: ReleaseParameters, IntegratedStep, ThermodynamicState, PlumeState
-import GasDispersion.slab: Source, Air, Antoine, AllVapour, TwoPhase, MixturePhase
+import GasDispersion.slab: ReleaseParameters, IntegratedStep, ThermodynamicState, PlumeState, SolverOptions
+import GasDispersion.slab: Source, Air, Antoine, AllVapour, TwoPhase, MixturePhase, WindProfile
 import GasDispersion.slab: steady_state_thermo
 
 @testset "SLAB thermo subroutine" begin
@@ -122,7 +122,7 @@ import GasDispersion.slab: steady_state_thermo
 
             release_antoine = Antoine(case.params.rgp.spa, case.params.rgp.spb, case.params.rgp.spc)
             source = Source(bse, qs, tsd, wms, cps, cpsl, rhosl, ts, tbp, dhe, release_antoine)
-            ambient_air = Air(cmwa,pa,ta,params.wps)
+            ambient_air = Air(cmwa,ta,params.wps)
             p = ReleaseParameters(source, ambient_air)
             curr = IntegratedStep(r,bbv,bv,g,gw,zc,qint,sft,sfu,sfy,sfz)
             last_thermo = ThermodynamicState(cm0,0.0,cmw0,1.0-cm0-cmw0,cmwv0,cmw0-cmwv0,cmev0,cm0-cmev0,cp0,t0,0.0,0.0)
@@ -139,12 +139,43 @@ import GasDispersion.slab: steady_state_thermo
                 nothing
             )
 
-            dense, phase, result = steady_state_thermo(xn,curr,last,p,opts)
+            dense, phase, result = steady_state_thermo(curr,last,p,opts)
             refactored = (
                 result.cm,result.cv,result.cmw,result.cmwv,
                 result.cmev,result.t,result.rho,result.cp,
             )
             @test collect(refactored) ≈ collect(case.expected)
+        
+            # Float32 test that the thermo routine respects numeric types
+            release_antoine = Antoine{Float32}(case.params.rgp.spa, case.params.rgp.spb, case.params.rgp.spc)
+            source = Source(bse, qs, tsd, wms, cps, cpsl, rhosl, ts, tbp, dhe, release_antoine)
+            wind = WindProfile{Float32}(params.wps.z0,params.wps.ala0,params.wps.zl,params.wps.hmx,params.wps.zt,params.wps.cu1,params.wps.cu2,params.wps.uastr,params.wps.xk)
+            ambient_air = Air(Float32(cmwa),Float32(ta),wind)
+            p = ReleaseParameters(source, ambient_air)
+            curr = IntegratedStep{Float32}(r,bbv,bv,g,gw,zc,qint,sft,sfu,sfy,sfz)
+            last_thermo = ThermodynamicState{Float32}(cm0,0.0,cmw0,1.0-cm0-cmw0,cmwv0,cmw0-cmwv0,cmev0,cm0-cmev0,cp0,t0,0.0,0.0)
+            phase = MixturePhase(
+                last_thermo.cm ≈ last_thermo.cmev ? AllVapour() : TwoPhase(),
+                last_thermo.cmw ≈ last_thermo.cmwv ? AllVapour() : TwoPhase()
+            )
+            last = PlumeState(
+                phase,
+                nothing,
+                nothing,
+                IntegratedStep{Float32}(r0,bbv0,bv0,g0,gw0,zc0,qint0,sft0,sfu0,sfy0,sfz0),
+                last_thermo,
+                nothing
+            )
+            opts = SolverOptions{Int32,Float32}(legacy_flag=opts.legacy_flag,
+                       thermo_max_iterations=opts.thermo_max_iterations,
+                       thermo_abs_error=opts.thermo_abs_error,
+                       eval_max_iterations=opts.eval_max_iterations,
+                       eval_rel_error=opts.eval_rel_error)
+
+            dense, phase, result = steady_state_thermo(curr,last,p,opts)
+
+            @test result isa ThermodynamicState{Float32}
+
         end
     end
 end

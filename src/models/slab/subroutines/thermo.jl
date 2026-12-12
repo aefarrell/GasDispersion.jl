@@ -836,7 +836,7 @@ The initial guess of $\Delta T$ is clamped to be greater than $\Delta T = {{\Del
 	b = (1-f)/f′ + (ΔH/Cₚ)*(m_ev + αₛ)
 	c = (ΔH/Cₚ)*( ((1-f)/f′)*m_ev - αₛ/f′ )
 	discriminant = b^2 - 4c
-	ΔT = max( discriminant > 0 ? 0.5*(b - √(discriminant)) : 0,
+	ΔT = max( discriminant > 0 ? (b - √(discriminant))/2 : 0,
 			   (ΔH/Cₚ)*(m_ev - m) )
 	return ΔT
 end
@@ -1314,8 +1314,7 @@ Specialized functions are given here to eliminate these largely redundant checks
 """
 
 # ╔═╡ 1f0c08f7-2651-4832-8e8a-6af6fcb70554
-function steady_state_thermo(x, 
-                    curr::IntegratedStep, 
+function steady_state_thermo(curr::IntegratedStep, 
                     last::PlumeState, 
                     p::ReleaseParameters,
                     opt::SolverOptions)
@@ -1422,7 +1421,7 @@ function _slab_sub_new_ss_thermo(params::SLAB_Params,idpf,xn,timn,rmi,t0,cmev0,c
 
     release_antoine = Antoine(params.rgp.spa, params.rgp.spb, params.rgp.spc)
     source = Source(bse, qs, tsd, wms, cps, cpsl, rhosl, ts, tbp, dhe, release_antoine)
-    ambient_air = Air(cmwa,pa,ta,params.wps)
+    ambient_air = Air(cmwa,ta,params.wps)
     p = ReleaseParameters(source, ambient_air)
     curr = IntegratedStep(r,bbv,bv,g,gw,zc,qint,sft,sfu,sfy,sfz)
     last_thermo = ThermodynamicState(cm0,0.0,cmw0,1.0-cm0-cmw0,cmwv0,cmw0-cmwv0,cmev0,cm0-cmev0,cp0,t0,0.0,0.0)
@@ -1440,7 +1439,7 @@ function _slab_sub_new_ss_thermo(params::SLAB_Params,idpf,xn,timn,rmi,t0,cmev0,c
     )
 
     opts = SolverOptions(legacy_flag=true, thermo_max_iterations=max_iterations, thermo_abs_error=abs_error)
-    dense, phase, result = steady_state_thermo(xn,curr,last,p,opts)
+    dense, phase, result = steady_state_thermo(curr,last,p,opts)
 
     return result.cm,result.cv,result.cmw,result.cmwv,result.cmev,result.t,result.rho,result.cp
 end
@@ -1456,7 +1455,6 @@ function _slab_sub_new_trans_thermo(params::SLAB_Params,idpf,xn,timn,rmi,t0,cmev
     wms = params.rgp.wms
     cmwa = params.met.cmwa
     ta = params.met.ta
-    pa = params.met.pa
     rhosl = params.rgp.rhosl
     cps = params.rgp.cps
     cpsl = params.rgp.cpsl
@@ -1466,7 +1464,7 @@ function _slab_sub_new_trans_thermo(params::SLAB_Params,idpf,xn,timn,rmi,t0,cmev
 
     release_antoine = Antoine(params.rgp.spa, params.rgp.spb, params.rgp.spc)
     source = Source(bse, qs, tsd, wms, cps, cpsl, rhosl, ts, tbp, dhe, release_antoine)
-    ambient_air = Air(cmwa,pa,ta,params.wps)
+    ambient_air = Air(cmwa,ta,params.wps)
     p = ReleaseParameters(source, ambient_air)
     curr = IntegratedStep(r,bbv,bv,g,gw,zc,qint,sft,sfu,sfy,sfz)
     last_thermo = ThermodynamicState(cm0,0.0,cmw0,1.0-cm0-cmw0,cmwv0,cmw0-cmwv0,cmev0,cm0-cmev0,cp0,t0,0.0,0.0)

@@ -46,7 +46,7 @@ Fᵤ = { { -R_0 \left(U_0 - \bar{U}_{a0} \right) |F_{u}^{RK}|} \over {|F_u^{RK}|
 
 Where the superscript RK indicates it is from the RK step. This has the effect of ensuring the sign of the flux is always pointing in the correct direction and penalizes excessively large values.
 
-This is not documented in the SLAB User's Guide and not commented in the original fortran. It is possible there are other reasons for this that are not obvious to me.
+This is not documented in the SLAB User's Guide and not commented in the original fortran, but is the general approach SLAB has to integrated fluxes.
 """
 
 # ╔═╡ f3457cf3-7206-44f7-86b3-77f8590a89e3
@@ -54,7 +54,7 @@ This is not documented in the SLAB User's Guide and not commented in the origina
                     last::PlumeState)
     Fᵤ = current_step.sfu
     
-    if Fᵤ == zero(Fᵤ)
+    if iszero(Fᵤ)
         return Fᵤ
     end
 

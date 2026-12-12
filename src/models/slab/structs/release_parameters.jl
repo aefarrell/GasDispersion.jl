@@ -15,7 +15,23 @@ end
 
 function Source(bse, qs, tsd, wms, cps, cpsl, rhosl, ts, tbp, dhe, antoine::Antoine{T}) where T
     dhe0 = dhe + tbp*(cpsl-cps)
-    return Source{T}(T(bse), T(qs), T(tsd), T(wms), T(cps), T(cpsl), T(rhosl), T(ts), T(tbp), T(dhe), T(dhe0), antoine)
+    return Source{T}(bse, qs, tsd, wms, cps, cpsl, rhosl, ts, tbp, dhe, dhe0, antoine)
+end
+
+Base.@kwdef struct AmbientConstants{T<:AbstractFloat}
+    rr::T  = 8.31431   # R_g gas constant
+    pa::T  = 101325.   # P_a atmospheric pressure
+    wma::T = 0.02896   # M_a molar mass dry air
+    wmw::T = 0.01802   # M_w molar mass water
+    cpa::T = 1005.87   # C_{pa} specific heat capacity of dry air
+    cpwv::T = 1846.0   # C_{pwv} specific heat capacity of water vapour
+    cpwl::T = 4178.0   # C_{pwl} specific heat capacity of liquid water
+    rhowl::T = 1000.0  # ρ_{wl} density of liquid water
+    tref::T = 298.2    # reference temperature for the enthalpy of vapourization
+    dhw::T = 2441000.0 # ΔH_{wv} enthalpy of vapourization of water
+    A::T = 15.08       # Antoine coefficient water
+    B::T = 5514.0      # Antoine coefficient water
+    C::T = 0.0         # Antoine coefficient water
 end
 
 struct Air{T<:AbstractFloat}
@@ -25,7 +41,7 @@ struct Air{T<:AbstractFloat}
     cmwa::T  # m_{wa} mass fraction water in ambient air
     cpaa::T  # C_{paa} specific heat capacity of ambient air
     cpa::T   # C_{pa} specific heat capacity of dry air
-    cpwv::T  # C_{pwv} specific heat capacity of water vapor
+    cpwv::T  # C_{pwv} specific heat capacity of water vapour
     cpwl::T  # C_{pwl} specific heat capacity of liquid water
     rhoa::T  # ρ_a density of ambient air
     rhowl::T # ρ_{wl} density of liquid water
@@ -37,20 +53,21 @@ struct Air{T<:AbstractFloat}
     wind::WindProfile{T} # Wind profile paramters for the location
 end
 
-function Air(cmwa::T,pa::T,ta::T,wp::WindProfile{T};wma=0.02896,wmw=0.01802,cpa=1005.87,cpwv=1846.0,cpwl=4178.0,
-    rhowl=1000.0,tref=298.2,dhw=2441000.0,A=15.08,B=5514.0,C=0.0) where {T<:AbstractFloat}
+function Air(cmwa::T,ta::T,wp::WindProfile{T}) where {T<:AbstractFloat}
+    consts = AmbientConstants{T}()
     cmdaa = 1-cmwa
-    cpaa = cmdaa*cpa + cmwa*cpwv
-    wmae = wma*wmw/(wmw+(wma-wmw)*cmwa)
-    rhoa = wmae*pa/(rr*ta)
-    dhw0 = dhw + tref*(cpwl-cpwv)
-    antoine = Antoine(T(A),T(B),T(C))
-    return Air{T}(T(wmae),T(wma),T(wmw),T(cmwa),T(cpaa),T(cpa),T(cpwv),T(cpwl),T(rhoa),T(rhowl),T(ta),T(tref),T(dhw),T(dhw0),antoine,wp)
+    cpaa = cmdaa*consts.cpa + cmwa*consts.cpwv
+    wmae = consts.wma*consts.wmw/(consts.wmw+(consts.wma-consts.wmw)*cmwa)
+    rhoa = wmae*consts.pa/(consts.rr*ta)
+    dhw0 = consts.dhw + consts.tref*(consts.cpwl-consts.cpwv)
+    antoine = Antoine{T}(consts.A,consts.B,consts.C)
+    return Air{T}(wmae,consts.wma,consts.wmw,cmwa,cpaa,consts.cpa,consts.cpwv,consts.cpwl,rhoa,consts.rhowl,ta,consts.tref,consts.dhw,dhw0,antoine,wp)
 end
 
 Base.@kwdef struct ModelParameters{T<:AbstractFloat}
+    rr::T   = 8.31431 # gas constant
+    grav::T = 9.80665 # gravitation acceleration
     alfg::T = 0.25
-    grav::T = 9.80665
 end
 
 struct ReleaseParameters{T}
