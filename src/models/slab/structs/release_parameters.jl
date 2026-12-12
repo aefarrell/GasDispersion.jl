@@ -34,9 +34,10 @@ struct Air{T<:AbstractFloat}
     dhw::T   # ΔH_{wv} enthalpy of vaporization of water
     dhw0::T  # ΔH_{wv0} enthalpy of vaporization of water at SLAB reference temperature
     antoine::Antoine{T} # Antoine equation parameters for water
+    wind::WindProfile{T} # Wind profile paramters for the location
 end
 
-function Air(cmwa::T,pa::T,ta::T;wma=0.02896,wmw=0.01802,cpa=1005.87,cpwv=1846.0,cpwl=4178.0,
+function Air(cmwa::T,pa::T,ta::T,wp::WindProfile{T};wma=0.02896,wmw=0.01802,cpa=1005.87,cpwv=1846.0,cpwl=4178.0,
     rhowl=1000.0,tref=298.2,dhw=2441000.0,A=15.08,B=5514.0,C=0.0) where {T<:AbstractFloat}
     cmdaa = 1-cmwa
     cpaa = cmdaa*cpa + cmwa*cpwv
@@ -44,10 +45,18 @@ function Air(cmwa::T,pa::T,ta::T;wma=0.02896,wmw=0.01802,cpa=1005.87,cpwv=1846.0
     rhoa = wmae*pa/(rr*ta)
     dhw0 = dhw + tref*(cpwl-cpwv)
     antoine = Antoine(T(A),T(B),T(C))
-    return Air{T}(T(wmae),T(wma),T(wmw),T(cmwa),T(cpaa),T(cpa),T(cpwv),T(cpwl),T(rhoa),T(rhowl),T(ta),T(tref),T(dhw),T(dhw0),antoine)
+    return Air{T}(T(wmae),T(wma),T(wmw),T(cmwa),T(cpaa),T(cpa),T(cpwv),T(cpwl),T(rhoa),T(rhowl),T(ta),T(tref),T(dhw),T(dhw0),antoine,wp)
+end
+
+Base.@kwdef struct ModelParameters{T<:AbstractFloat}
+    alfg::T = 0.25
+    grav::T = 9.80665
 end
 
 struct ReleaseParameters{T}
     source::Source{T}
     ambient_air::Air{T}
+    model_params::ModelParameters{T}
 end
+
+ReleaseParameters(s::Source{T},a::Air{T}) where {T} = ReleaseParameters(s,a,ModelParameters{T}())

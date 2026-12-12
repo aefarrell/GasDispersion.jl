@@ -167,15 +167,24 @@ import GasDispersion.slab: steady_state_thermo
 
             release_antoine = Antoine(case.params.rgp.spa, case.params.rgp.spb, case.params.rgp.spc)
             source = Source(bse, qs, tsd, wms, cps, cpsl, rhosl, ts, tbp, dhe, release_antoine)
-            ambient_air = Air(cmwa,pa,ta)
+            ambient_air = Air(cmwa,pa,ta,params.wps)
             p = ReleaseParameters(source, ambient_air)
             curr = IntegratedStep(r,bbv,bv,g,gw,zc,qint,sft,sfu,sfy,sfz)
+            last_thermo = ThermodynamicState(cm0,0.0,cmw0,1.0-cm0-cmw0,cmwv0,cmw0-cmwv0,cmev0,cm0-cmev0,cp0,t0,0.0,0.0)
+            phase = MixturePhase(
+                last_thermo.cm ≈ last_thermo.cmev ? AllVapour() : TwoPhase(),
+                last_thermo.cmw ≈ last_thermo.cmwv ? AllVapour() : TwoPhase()
+            )
             last = PlumeState(
+                phase,
+                nothing,
+                nothing,
                 IntegratedStep(r0,bbv0,bv0,g0,gw0,zc0,qint0,sft0,sfu0,sfy0,sfz0),
-                ThermodynamicState(cm0,0.0,cmw0,1.0-cm0-cmw0,cmwv0,cmw0-cmwv0,cmev0,cm0-cmev0,cp0,t0,0.0,nothing,0.0)
+                last_thermo,
+                nothing
             )
 
-            result = steady_state_thermo(xn,curr,last,p,opts)
+            dense, phase, result = steady_state_thermo(xn,curr,last,p,opts)
             refactored = (
                 result.cm,result.cv,result.cmw,result.cmwv,
                 result.cmev,result.t,result.rho,result.cp,

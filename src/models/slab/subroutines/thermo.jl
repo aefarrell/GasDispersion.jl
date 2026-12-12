@@ -617,7 +617,7 @@ end
                     water_vapour_mass_fraction,
                     dry_air_mass_fraction,
                     temperature,
-                    last::PlumeState,
+                    last_phase::MixturePhase,
                     p::ReleaseParameters)
 
     m = total_mass_fraction
@@ -627,13 +627,13 @@ end
     m_da = dry_air_mass_fraction
     T = temperature
     
-    if !isapprox(last.thermo.cm, last.thermo.cmev)
+    if last_phase.release != AllVapour()
         release_phase = TwoPhase()
     else
         release_phase = vapour_check_substance(m, m_ev, m_wv, m_da, T, p)
     end
 
-    if !isapprox(last.thermo.cmw, last.thermo.cmwv)
+    if last_phase.water != AllVapour()
         water_phase = TwoPhase()
     else
         water_phase = vapour_check_water(m_w, m_ev, m_wv, m_da, T, p)
@@ -1241,9 +1241,9 @@ function phase_convergence(initial_temperature,
 	T = initial_temperature
 	ρ = plume_density(m,m_ev,m_w,m_wv,m_da,T,p)
 	Eₜᵣₙ = transported_energy
+	thermo = ThermodynamicState(m,cv,m_w,m_da,m_wv,m_wd,m_ev,m_ed,Cₚ,T,ρ,Eₜᵣₙ)
 
-	return ThermodynamicState(m,cv,m_w,m_da,m_wv,m_wd,m_ev,m_ed,Cₚ,T,ρ,phase,Eₜᵣₙ)
-	
+	return phase, thermo
 end
 
 # ╔═╡ efe47ac7-6db4-4169-a369-2a8d8f3b8dc0
@@ -1299,8 +1299,9 @@ function phase_convergence(initial_temperature,
 	Cₚ = total_specific_heat(m_da,m_wv,m_wd,m_ev,m_ed,p)
 	ρ = plume_density(m,m_ev,m_w,m_wv,m_da,T,p)
 	
-	return ThermodynamicState(m,cv,m_w,m_da,m_wv,m_wd,m_ev,m_ed,Cₚ,T,ρ,
-					final_phase,Eₜᵣₙ)
+	thermo = ThermodynamicState(m,cv,m_w,m_da,m_wv,m_wd,m_ev,m_ed,Cₚ,T,ρ,Eₜᵣₙ)
+
+	return final_phase, thermo
 end
 
 # ╔═╡ 02f18a27-7032-4d09-8820-3641f31c70ce
@@ -1338,11 +1339,17 @@ function steady_state_thermo(x,
     T = Eₜᵣₙ/Cₚ
 
     # check for two phase mixture
-    phase = initial_phase_state(m,m_evₜ,m_w,m_wvₜ,m_da,T,last,p)
+    phase = initial_phase_state(m,m_evₜ,m_w,m_wvₜ,m_da,T,last.phase,p)
 
-    return phase_convergence(T,phase,m,m_w,m_da,Eₜᵣₙ,m_evₜ,m_wvₜ,p;
+    phase, thermo = phase_convergence(T,phase,m,m_w,m_da,Eₜᵣₙ,m_evₜ,m_wvₜ,p;
                     legacy=legacy_flag, max_iterations=max_iterations,
                     abs_error=abs_error)
+
+    ρ = thermo.rho
+    ρₐ = p.ambient_air.rhoa
+    dense = ρ > ρₐ ? DensePlume() : LightPlume()
+
+    return dense, phase, thermo
 
 end
 
@@ -1372,11 +1379,17 @@ function transient_thermo(t,
     T = Eₜᵣₙ/Cₚ
 
     # check for two phase mixture
-    phase = initial_phase_state(m,m_evₜ,m_w,m_wvₜ,m_da,T,last,p)
+    phase = initial_phase_state(m,m_evₜ,m_w,m_wvₜ,m_da,T,last.phase,p)
 
-    return phase_convergence(T,phase,m,m_w,m_da,Eₜᵣₙ,m_evₜ,m_wvₜ,p;
+    phase, thermo = phase_convergence(T,phase,m,m_w,m_da,Eₜᵣₙ,m_evₜ,m_wvₜ,p;
                     legacy=legacy_flag, max_iterations=max_iterations,
                     abs_error=abs_error)
+
+    ρ = thermo.rho
+    ρₐ = p.ambient_air.rhoa
+    dense = ρ > ρₐ ? DensePlume() : LightPlume()
+
+    return dense, phase, thermo
 
 end
 
@@ -1388,8 +1401,7 @@ These functions replicate the interface for the old thermo subroutine. Can be sa
 """
 
 # ╔═╡ 77708369-114f-492f-8c5f-c92dd60ac99f
-function _slab_sub_new_ss_thermo(params::SLAB_Params,idpf,xn,timn,rmi,t0,cmev0,cm0,cmw0,cmwv0,cp0,
-                          r,r0,sft,bse; max_iterations=15, abs_error=0.001)
+function _slab_sub_new_ss_thermo(params::SLAB_Params,idpf,xn,timn,rmi,t0,cmev0,cm0,cmw0,cmwv0,cp0,r,r0,sft,bse; max_iterations=15, abs_error=0.001)
 
     bbv,bv,g,gw,zc,qint,sfu,sfy,sfz = zeros(eltype(r),9)
     bbv0,bv0,g0,gw0,zc0,qint0,sft0,sfu0,sfy0,sfz0 = zeros(eltype(r),10)
@@ -1408,16 +1420,25 @@ function _slab_sub_new_ss_thermo(params::SLAB_Params,idpf,xn,timn,rmi,t0,cmev0,c
 
     release_antoine = Antoine(params.rgp.spa, params.rgp.spb, params.rgp.spc)
     source = Source(bse, qs, tsd, wms, cps, cpsl, rhosl, ts, tbp, dhe, release_antoine)
-    ambient_air = Air(cmwa,pa,ta)
+    ambient_air = Air(cmwa,pa,ta,params.wps)
     p = ReleaseParameters(source, ambient_air)
     curr = IntegratedStep(r,bbv,bv,g,gw,zc,qint,sft,sfu,sfy,sfz)
+    last_thermo = ThermodynamicState(cm0,0.0,cmw0,1.0-cm0-cmw0,cmwv0,cmw0-cmwv0,cmev0,cm0-cmev0,cp0,t0,0.0,0.0)
+    phase = MixturePhase(
+        last_thermo.cm ≈ last_thermo.cmev ? AllVapour() : TwoPhase(),
+        last_thermo.cmw ≈ last_thermo.cmwv ? AllVapour() : TwoPhase()
+    )
     last = PlumeState(
+        phase, #Phase
+        nothing, #Grounded
+        nothing, #Dense
         IntegratedStep(r0,bbv0,bv0,g0,gw0,zc0,qint0,sft0,sfu0,sfy0,sfz0),
-        ThermodynamicState(cm0,0.0,cmw0,1.0-cm0-cmw0,cmwv0,cmw0-cmwv0,cmev0,cm0-cmev0,cp0,t0,0.0,nothing,0.0)
+        last_thermo,
+        nothing #Eval
     )
 
     opts = SolverOptions(legacy_flag=true, thermo_max_iterations=max_iterations, thermo_abs_error=abs_error)
-    result = steady_state_thermo(xn,curr,last,p,opts)
+    dense, phase, result = steady_state_thermo(xn,curr,last,p,opts)
 
     return result.cm,result.cv,result.cmw,result.cmwv,result.cmev,result.t,result.rho,result.cp
 end
@@ -1443,16 +1464,25 @@ function _slab_sub_new_trans_thermo(params::SLAB_Params,idpf,xn,timn,rmi,t0,cmev
 
     release_antoine = Antoine(params.rgp.spa, params.rgp.spb, params.rgp.spc)
     source = Source(bse, qs, tsd, wms, cps, cpsl, rhosl, ts, tbp, dhe, release_antoine)
-    ambient_air = Air(cmwa,pa,ta)
+    ambient_air = Air(cmwa,pa,ta,params.wps)
     p = ReleaseParameters(source, ambient_air)
     curr = IntegratedStep(r,bbv,bv,g,gw,zc,qint,sft,sfu,sfy,sfz)
+    last_thermo = ThermodynamicState(cm0,0.0,cmw0,1.0-cm0-cmw0,cmwv0,cmw0-cmwv0,cmev0,cm0-cmev0,cp0,t0,0.0,0.0)
+    phase = MixturePhase(
+        last_thermo.cm ≈ last_thermo.cmev ? AllVapour() : TwoPhase(),
+        last_thermo.cmw ≈ last_thermo.cmwv ? AllVapour() : TwoPhase()
+    )
     last = PlumeState(
+        phase,
+        nothing, #Grounded
+        nothing, #Dense
         IntegratedStep(r0,bbv0,bv0,g0,gw0,zc0,qint0,sft0,sfu0,sfy0,sfz0),
-        ThermodynamicState(cm0,0.0,cmw0,1.0-cm0-cmw0,cmwv0,cmw0-cmwv0,cmev0,cm0-cmev0,cp0,t0,0.0,nothing,0.0)
+        last_thermo,
+        nothing #Eval
     )
 
     opts = SolverOptions(legacy_flag=true, thermo_max_iterations=max_iterations, thermo_abs_error=abs_error)
-    result = transient_thermo(timn,curr,last,p,opts)
+    dense, phase, result = transient_thermo(timn,curr,last,p,opts)
 
     return result.cm,result.cv,result.cmw,result.cmwv,result.cmev,result.t,result.rho,result.cp
 end
@@ -1470,7 +1500,7 @@ PlutoUI = "~0.7.84"
 PLUTO_MANIFEST_TOML_CONTENTS = """
 # This file is machine-generated - editing it directly is not advised
 
-julia_version = "1.13.4"
+julia_version = "1.13.5"
 manifest_format = "2.1"
 project_hash = "e51d132baf14266a6b753ddff736468827128fb0"
 
@@ -1568,7 +1598,7 @@ version = "1.0.0"
 [[deps.LibCURL_jll]]
 deps = ["Artifacts", "CompilerSupportLibraries_jll", "LibSSH2_jll", "Libdl", "OpenSSL_jll", "Zlib_jll", "Zstd_jll", "nghttp2_jll"]
 uuid = "deac9b47-8bc7-5906-a0fe-35ac56dc84c0"
-version = "8.22.0+0"
+version = "8.23.0+0"
 
 [[deps.LibSSH2_jll]]
 deps = ["Artifacts", "CompilerSupportLibraries_jll", "Libdl", "OpenSSL_jll", "Zlib_jll"]
@@ -1601,7 +1631,7 @@ version = "1.11.0"
 
 [[deps.MozillaCACerts_jll]]
 uuid = "14a3606d-f60d-562e-9121-12d972cd8159"
-version = "2026.11.5"
+version = "2026.12.3"
 
 [[deps.NetworkOptions]]
 uuid = "ca575930-c2e3-43a9-ace4-1e988b2c1908"
@@ -1615,7 +1645,7 @@ version = "0.3.30+1"
 [[deps.OpenSSL_jll]]
 deps = ["Artifacts", "Libdl"]
 uuid = "458c3c95-2e84-50aa-8efc-19380b2a3a95"
-version = "3.5.8+0"
+version = "3.5.10+0"
 
 [[deps.PlutoUI]]
 deps = ["AbstractPlutoDingetjes", "Base64", "ColorTypes", "Dates", "Downloads", "FixedPointNumbers", "Hyperscript", "HypertextLiteral", "IOCapture", "InteractiveUtils", "Logging", "MIMEs", "Markdown", "Random", "Reexport", "URIs", "UUIDs"]
@@ -1695,12 +1725,12 @@ version = "1.11.0"
 [[deps.Zlib_jll]]
 deps = ["Libdl"]
 uuid = "83775a58-1f1d-513f-b197-d71354ab007a"
-version = "1.3.2+0"
+version = "1.4.0+0"
 
 [[deps.Zstd_jll]]
 deps = ["CompilerSupportLibraries_jll", "Libdl"]
 uuid = "3161d3a3-bdf6-5164-811a-617609db77b4"
-version = "1.5.7+1"
+version = "1.6.0+1"
 
 [[deps.libblastrampoline_jll]]
 deps = ["Artifacts", "Libdl"]
