@@ -38,10 +38,7 @@ end
 
 if GROUP ∈ ["All", "Base", "SLAB"]
     # submodule tests
-    include("models/slab_sub_thermo_tests.jl")
-
-    # testing full expected behaviour of SLAB
-    include("models/slab_tests.jl")
+    include("models/slab/runtests.jl")
 end
 
 # some doc tests don't work with julia 1.3, because of Documenter

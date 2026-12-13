@@ -26,7 +26,9 @@ include("../structs.jl");
 md"""
 This is a re-implementation of the original SLAB `eval` subroutine. The intention is for it to be more modular, align more closely with the SLAB User's Guide model description in section 2.4, and better document the details of the numerical solver.
 
-The `eval` subroutine takes a provisional plume half-width, $B$, from the RK-4 integration step and the plume mass parameter $R$ and solves for a consistent set of plume velocity $U$, half width $B$, and height $h$ using the downwind momentum balance. This is done using a fixed point iteration scheme which is not documented in the SLAB User's Guide.
+The `eval` subroutine takes a provisional plume half-width, $B$, and provisional downwind momentum flux, $F_t$, from the RK-4 integration step and numerically solves the downwind momentum balance to arrive at a consistent set of plume dimensions, $B$, $h$, $b$, $\beta$, and velocity $U$.
+
+The numerical solve involves a damped fixed point iteration which is not described in the SLAB User's Guide.
 """
 
 # ╔═╡ b74eafe3-5e76-4c10-8c20-9e036456d12a
@@ -35,16 +37,38 @@ The `eval` subroutine takes a provisional plume half-width, $B$, from the RK-4 i
 TableOfContents()
   ╠═╡ =#
 
+# ╔═╡ 2c934fc1-ed87-457d-99e5-6d6f24f19153
+md"""
+# Log damped fixed point update
+
+The `eval` subroutine performs an iterative update on both $U$ and $B$ using an update rule of the form
+```math
+x_{i+1} = x_{i}^{1-p} \left( f(x_{i}) \right)^{p}
+```
+
+This is equivalent to the damped fixed point iteration
+```math
+\log x_{i+1} = \left( 1- p \right) \log x_i + p \log f\left( x_i \right)
+```
+
+Where $f(x) = x$ is the standard, non-damped, fixed point iteration. The factor $p$ is a damping factor $0 \le p \le 1$ where a non-damped fixed point is equivalent to $p=1$. The damping factor helps reduce oscillations and stability issues with a fixed point iteration.
+
+As far as I am aware this is not explicitly stated anywhere in the SLAB documentation, so the choice of calling this a log-damped fixed point iteration is mine. It makes some sense, both $U$ and $B$ are strictly positive and using log variables ensures that. There might be other reasons for this choice of update rule, but this is one of the undocumented implementation details of SLAB.
+"""
+
+# ╔═╡ fb0c9466-d58a-487f-abf3-055c42fcd105
+@inline log_damped_fixed_point(x,fx,p) = exp( (1-p)*log(x) + p*log(fx) )
+
 # ╔═╡ c015dff2-f1c5-4572-a804-cabd3a973d59
 md"""
-# Downwind Momentum Flux
+# Downwind momentum flux
 
 The downwind momentum flux integral $F_u = \int_{x_0}^x f_u dx$ is initially calculated in the RK-4 integration step, but the `eval` subroutine applies the following adjustment
 ```math
 Fᵤ = { { -R_0 \left(U_0 - \bar{U}_{a0} \right) |F_{u}^{RK}|} \over {|F_u^{RK}| + R_0 \left| U_0 - \bar{U}_{a0} \right|}}
 ```
 
-Where the superscript RK indicates it is from the RK step. This has the effect of ensuring the sign of the flux is always pointing in the correct direction and penalizes excessively large values.
+Where the superscript RK indicates it is from the RK step. This has the effect of ensuring the sign of the flux is always pointing in the correct direction and penalizes excessively large values, presumably for numerical stability reasons.
 
 This is not documented in the SLAB User's Guide and not commented in the original fortran, but is the general approach SLAB has to integrated fluxes.
 """
@@ -72,7 +96,27 @@ md"""
 
 # ╔═╡ 3e5f5244-60aa-4475-9deb-0d54f2b710ad
 md"""
-## Average Wind Velocity
+## Average wind velocity
+
+The average wind velocity is calculated by integrating the windspeed profile over the height of the plume (equation 4c, SLAB User's Guide Page 22)
+```math
+\bar{U}_a = \frac{1}{h_t} \int_{0}^{h_t} U_a (z) dz
+```
+
+Where $h_t$ is the top of the plume. However, since this is only a function of the current plume integration step through the upper bound of integration $h_t$, it would be a waste of effort to recalculate the entire integral for each step. The integral can be divided into two
+```math
+\int_{0}^{h_t} U_a (z) dz = \int_{0}^{h_{t0}} U_a (z) dz + \int_{h_{t0}}^{h_t} U_a (z) dz = h_{t0} \bar{U}_{a0} + \int_{h_{t0}}^{h_t} U_a (z) dz
+```
+
+Where $h_{t0}$ is the height of the plume at the previous integration step. So each future integration step only needs to append the value of a smaller integral, which SLAB evaluates using a single panel of Simpson's rule.
+```math
+\int_{h_{t0}}^{h_t} U_a (z) dz \approx \frac{h_t - h_{t0}}{6} \left( U_a\left( h_{t0} \right)  + 4 U_a\left( \frac{h_t + h_{t0}}{2} \right) + U_a\left( h_{t} \right) \right)
+```
+
+Giving the final expression for average windspeed used in SLAB
+```math
+\bar{U}_a = \frac{1}{h_t} \left[ h_{t0} \bar{U}_{a0} + \frac{h_t - h_{t0}}{6} \left( U_a\left( h_{t0} \right)  + 4 U_a\left( \frac{h_t + h_{t0}}{2} \right) + U_a\left( h_{t} \right) \right) \right]
+```
 """
 
 # ╔═╡ b089e081-45b0-4fda-ac05-adb341e11e70
@@ -98,14 +142,25 @@ md"""
 
 The SLAB User's guide does not give the velocity $U_e$ a name, but it represents the downwind velocity from solving the x-direction momentum balance in which gravity flow is neglected. For the case of a lofted plume or a plume that is not denser than air, this is the downwind velocity.
 
-The SLAB User's Guide gives this as
+The SLAB User's Guide gives this as (equation 4b, SLAB User's Guide page 22)
 ```math
 U_e = (1-m) \bar{U}_a + \frac{R_0}{R} \left( U_0 - (1-m_0) \bar{U}_{a0} + \frac{U^3_{g0}}{U^2_0} \right) + \frac{F_u}{R}
 ```
 
 where $m$ is the total mass fraction of released substance in the plume, $\bar{U}_a$ is the average wind speed over the plume, and subscript 0 means from the previous accepted integration step.
 
-The SLAB code does not strictly follow this equation, it actually does something quite different. The gravity driven momentum from the previous integration step, $U_{g0}$, is only included if the previous integration step was a grounded denser than air plume. Otherwise it is neglected. In fact the previous integration step calculation of $U_g^3$ is not preserved at all and a new value is calculated using a slightly different version of the equation for $U_g$ given below. This all occurs outside of the `eval` subroutine and is undocumented behaviour.
+The SLAB code does not strictly follow this equation, it does something a little different. The gravity driven momentum from the previous integration step, $U_{g0}$, is only included if the previous integration step was a grounded denser than air plume. Otherwise it is neglected. In fact the previous integration step calculation of $U_g^3$ is not preserved at all and a new value is calculated using a slightly different version of the equation for $U_g$, as given below. This all occurs outside of the `eval` subroutine and is wrapped in two values `sru0` and `srug`.
+
+```math
+U_e = (1-m) \bar{U}_a + \frac{R_0}{R} \left( U_0 - (1-m_0) \bar{U}_{a0} \right) + \frac{U^3_{g0}R_0}{U_0^2R} + \frac{F_u}{R}
+```
+
+Where
+```math
+\frac{U_{g0}^3R_0}{U_0^2} = \frac{\alpha_g g}{2} \left( \rho_0 - \rho_a \right) B_0 h_0^2
+```
+
+To make the code easier to compare to the model documentation, I have brought these calculations within the eval subroutine. This does lead to some redundant calculations with grounded plumes.
 
 The way the code is written, it implicitly assumes that dense plumes that start grounded stay grounded and that once a lofted dense plume has contacted the ground (and become grounded) it does not then loft again. The only mechanism by which a grounded plume can become lofted is if the density drops below ambient air density, at which point the gravity driven flow is neglected entirely regardless of whether the plume is lofted or grounded.
 
@@ -116,7 +171,7 @@ The way the code is written, it implicitly assumes that dense plumes that start 
 
 # ╔═╡ bcbf7415-a5e0-4014-a9a0-680ea5997251
 @inline function previous_gravity_velocity(last::PlumeState{P,G,D},
-					pp::ReleaseParameters) where {
+					p::ReleaseParameters) where {
 					P, G<:Grounded, D<:DensePlume }
 	αg = p.model_params.alfg
 	g  = p.model_params.grav
@@ -125,29 +180,28 @@ The way the code is written, it implicitly assumes that dense plumes that start 
 	B  = last.eval.bb
 	h  = last.eval.h
 
-	Ug³U⁻² = 0.5*αg*g*(ρ-ρₐ)*B*h^2
+	Ug³U⁻²R = (αg*g*(ρ-ρₐ)*B*h^2)/2
 end
 
 # ╔═╡ 6b218ff9-abaf-4553-a866-6bb5096f0cc4
-@inline function downwind_momentum_velocity(average_windspeed,
-					downwind_momentum_flux,
+@inline function downwind_momentum_velocity(plume_top,
 					current_step::IntegratedStep,
 					current_thermo::ThermodynamicState,
 					last::PlumeState,
 					p::ReleaseParameters)
-	
-	Uₐ = average_windspeed
+
+	Uₐ = average_wind_velocity(plume_top, last, p)
 	R  = current_step.r
 	m  = current_thermo.cm
-	Fᵤ = downwind_momentum_flux
+	Fᵤ = downwind_momentum_flux(current_step, last)
 
 	U₀   = last.eval.u
 	Uₐ₀  = last.eval.uab
-	Ug₀³U₀⁻² = previous_gravity_velocity(last,p)
+	Ug₀³U₀⁻²R₀ = previous_gravity_velocity(last,p)
 	R₀   = last.integrated.r
 	m₀   = last.thermo.cm
 
-	Uₑ = (1-m)*Uₐ + (R₀/R)*(U₀ - (1-m₀)*Uₐ₀ + Ug₀³U₀⁻²) + Fᵤ/R
+	Uₑ = (1-m)*Uₐ + (R₀/R)*(U₀ - (1-m₀)*Uₐ₀) + Ug₀³U₀⁻²R₀/R + Fᵤ/R
 end
 
 # ╔═╡ 24536b55-052c-45e5-816f-2f770a6fb4b0
@@ -155,7 +209,7 @@ md"""
 ## Gravity driven velocity
 
 ```math
-U^3_g = 0.5 \alpha_g g^\prime U h = 0.5 \alpha_g g \frac{\rho - \rho_a}{\rho} \frac{R}{B \rho} = {{\alpha_g g \left(\rho - \rho_a\right)R} \over {2B \rho^2}}
+U^3_g = 0.5 \alpha_g g^\prime U h = 0.5 \alpha_g g \frac{\rho - \rho_a}{\rho} \frac{R}{B \rho} = \frac{\alpha_g g}{2} {{ \left(\rho - \rho_a\right)R} \over {B \rho^2}}
 ```
 
 Where $\alpha_g = 0.25$ is a dimensionless model parameter (not defined in the SLAB User's Guide), $g = 9.086 \mathrm{m}/\mathrm{s}^2$ is the gravitational acceleration, $\rho$ the plume density and $\rho_a$ the ambient air density.
@@ -173,13 +227,17 @@ Where $\alpha_g = 0.25$ is a dimensionless model parameter (not defined in the S
 	ρₐ  = p.ambient_air.rhoa
 	B   = half_width
 	R   = current_step.r
+
+	if ρ < ρₐ
+		return zero(B)
+	end
 	
 	Ug³ = αg*g*(ρ-ρₐ)*R/(2B*ρ^2)
 end
 
 # ╔═╡ a25fd689-33f9-4d68-97fa-da3955a70339
 md"""
-## Complete Downwind Velocity
+## Complete downwind velocity
 
 The plume velocity $U$ is solved using the cubic equation given in equation 4b (SLAB User's Guide page 21)
 ```math
@@ -241,18 +299,20 @@ The arc cosine only returns a real value when the argument is between -1 and 1, 
 \frac{4}{27} \ge \frac{U_g^3}{U_e^2} \ge 0
 ```
 ```math
-U_g^3 \le \frac{4}{27} U_e^2
+0 \le U_g^3 \le \frac{4}{27} U_e^2
 ```
 
 Which is the criteria for a real positive value of plum velocity given in equation 4d (SLAB User's Guide page 22)
 
 There are some important conditions present in the SLAB fortran code which are not desrcibed in the SLAB User's Guide:
 
+### Lofted plumes and non-dense plumes
+
+If the previous integration step was either lofted or the plume density $\rho \le \rho_a$ then, during the *current* integration step, gravity driven flow is neglected and the cubic equation reduces to $U=U_e$
+
 ### No gravity driven flow
 
-SLAB uses the parameter $\alpha_g$ as both a model parameter and a flag to control whether gravity driven flow is turned on or not. If the plume is lofted then gravity driven flow is disabled, if the plume is grounded but the density has reached ambient density then it is also disabled. This means $U_g = 0$ and the downwind velocity must be $U = U_e$
-
-Note that the decision as to whether or not gravity driven flow should be included is determined after an integration step is complete for the next integration step: if the previous integration step was a lofted plume near the ground and the current step causes the plume to impact the ground, gravity driven flow will not be considered in the downwind momentum balance. It will be included in the *next* integration step.
+If the previou sintegration step was grounded *and* denser than air and, during the current integration step, the plume density has become $\rho \le \rho_a$, the plume is no longer denser than air and the gravity driven contribution to downwind momentum is zero. When $U_g=0$, the cubic equation reduces to $U=U_e$.
 
 ### Excessively large gravity driven flow
 
@@ -261,33 +321,36 @@ If the gravity driven velocity is larger than the criteria for valid roots of th
 U = \min \left( \frac{2}{3}U_e , U_0 \right)
 ```
 
-Since the velocity is only ever calculated within a fixed point iteration that is simultaneously solving for $B$, this allows the iteration to continue until a consistent set of $B$ and $U$ exist for which the cubic equation has roots (N.B. $U_g$ is a function of $B$)
+Since the velocity is only ever calculated within a fixed point iteration that is simultaneously solving for $B$, this allows the iteration to continue until a consistent set of $B$ and $U$ exist for which the cubic equation has roots (N.B. both $U_e$ and $U_g$ are indirectly functions of $B$)
 
 """
 
+# ╔═╡ 2a5c35a6-2688-422e-873e-ccea80d14207
+"""
+Lofted plumes and grounded plumes where ρ ≤ ρₐ
+"""
+@inline downwind_velocity(B,hₜ,cs,ct,l,p) = downwind_momentum_velocity(hₜ,cs,ct,l,p)
+
 # ╔═╡ 0a3868ad-b8e7-4ddf-9959-b61bde473a92
-@inline function downwind_velocity(gravity_flow_flag,
-					half_width, 
-					average_windspeed, 
+"""
+Grounded denser than air plumes.
+"""
+@inline function downwind_velocity(half_width, 
+					plume_top, 
 					current_step::IntegratedStep,
 					current_thermo::ThermodynamicState,
-					last::PlumeState,
-					p::ReleaseParameters)
+					last::PlumeState{P,G,D},
+					p::ReleaseParameters) where {
+					P, G<:Grounded, D<:DensePlume }
 
-	ρ  = current_thermo.rho
-	ρₐ = p.ambient_air.rhoa
 	U₀ = last.eval.u
-	
-	Uₑ = effective_downwind_momentum_velocity(average_windspeed, current_step,
-					current_thermo, last, p)
-	
-	if !gravity_flow_flag | ρ ≤ ρₐ
-		# no gravity driven flow
-		return Uₑ
-	end
-
+	Uₑ = downwind_momentum_velocity(plume_top, current_step, current_thermo, last, p)
 	Ug³ = gravity_driven_velocity(half_width,current_step,current_thermo,p)
 
+	if iszero(Ug³)
+		return Uₑ
+	end
+	
 	if Ug³ > (4Uₑ^3)/27
 		return min(2Uₑ/3, U₀)
 	end
@@ -298,7 +361,7 @@ end
 
 # ╔═╡ 5f7a7d2b-509e-43e1-8342-822e2ffa2bd4
 md"""
-# Plume Half Width
+# Plume half width
 """
 
 # ╔═╡ 8f3b8b4e-812c-4dca-9a03-ee19ccac27da
@@ -306,12 +369,12 @@ md"""
 
 # ╔═╡ a097fd75-f2a6-4911-a6f1-9d94eac18ae0
 md"""
-# Iterative Solver
+# Iterative solver
 """
 
 # ╔═╡ 792dd403-1813-47f5-ac31-3226d3079782
 md"""
-# Final Subroutines
+# Final subroutines
 """
 
 # ╔═╡ 9baf4a92-21c3-4219-902f-5006dc423673
@@ -598,10 +661,12 @@ uuid = "23338594-aafe-5451-b93e-139f81909106"
 # ╠═d714b6da-3aca-44ac-903b-a709e2979a25
 # ╠═88209e5a-5ea1-4264-8ac6-67b29855e06e
 # ╠═b74eafe3-5e76-4c10-8c20-9e036456d12a
-# ╟─c015dff2-f1c5-4572-a804-cabd3a973d59
+# ╟─2c934fc1-ed87-457d-99e5-6d6f24f19153
+# ╠═fb0c9466-d58a-487f-abf3-055c42fcd105
+# ╠═c015dff2-f1c5-4572-a804-cabd3a973d59
 # ╠═f3457cf3-7206-44f7-86b3-77f8590a89e3
 # ╟─cb28f276-c916-4ac9-aaed-fc317e4dfb41
-# ╠═3e5f5244-60aa-4475-9deb-0d54f2b710ad
+# ╟─3e5f5244-60aa-4475-9deb-0d54f2b710ad
 # ╠═b089e081-45b0-4fda-ac05-adb341e11e70
 # ╟─8abace1c-7245-47a7-b19b-cbad808ef218
 # ╠═fbf01430-8b32-420f-87f3-9994a6657f9b
@@ -610,6 +675,7 @@ uuid = "23338594-aafe-5451-b93e-139f81909106"
 # ╟─24536b55-052c-45e5-816f-2f770a6fb4b0
 # ╠═16db73e8-fa45-4d97-a5a7-ba07dacf63cc
 # ╟─a25fd689-33f9-4d68-97fa-da3955a70339
+# ╠═2a5c35a6-2688-422e-873e-ccea80d14207
 # ╠═0a3868ad-b8e7-4ddf-9959-b61bde473a92
 # ╠═5f7a7d2b-509e-43e1-8342-822e2ffa2bd4
 # ╠═8f3b8b4e-812c-4dca-9a03-ee19ccac27da

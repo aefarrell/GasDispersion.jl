@@ -458,20 +458,40 @@ Substituting and collecting like terms
 E_{trn} = \left( 1 - m \right) C_{pa} T_a + m C_{ps} T_s + \frac{R_0}{R} 
 \left( C_{p0} T_0 - \left( 1 - m_0 \right) C_{pa} T_a - m_0 C_{ps} T_s + F_{t} \right)
 ```
-
-The net ground heat flux is adjusted to ensure conservation of energy
-```math
-F_{te} = \frac{-C_{p0} \left( T_0 - T_a \right) |F_t|}{|F_t| + R_0 C_{p0} \left| T_0 - T_a \right|}
-```
-
-Giving a final form of the transported energy used in the SLAB `thermo` subroutine
-
-```math
-E_{trn} = \left( 1 - m \right) C_{pa} T_a + m C_{ps} T_s + \frac{R_0}{R} 
-\left( C_{p0} T_0 - \left( 1 - m_0 \right) C_{pa} T_a - m_0 C_{ps} T_s + F_{te} \right)
-```
-
 """
+
+# ╔═╡ 3e1a47c3-540b-4ef6-989b-c5b1dbd282ec
+md"""
+## Net Ground Heat Flux
+
+The net ground heat flux $F_t = \int_{x_0}^x f_t dx$ is initially calculated in the RK-4 integration step, but the `thermo` subroutine applies the following adjustment
+```math
+F_{t} = \frac{-C_{p0} \left( T_0 - T_a \right) |F_t^{(RK)}|}{|F_t^{(RK)}| + R_0 C_{p0} \left| T_0 - T_a \right|}
+```
+
+Where the superscript RK indicates it is from the RK step. This has the effect of ensuring the sign of the flux is always pointing in the correct direction and penalizes excessively large values.
+
+This is not documented in the SLAB User's Guide and not commented in the original fortran, but is the general approach SLAB has to integrated fluxes.
+"""
+
+# ╔═╡ 2038dc6e-d2b1-40d5-b33a-cdf89d8c79ab
+@inline function net_ground_heat_flux(curr::IntegratedStep,
+                    last::PlumeState,
+                    p::ReleaseParameters)
+
+    Fₜ = curr.sft
+
+    if iszero(Fₜ)
+        return Fₜ
+    end
+    
+    R₀  = last.integrated.r
+    Cₚ₀ = last.thermo.cp
+    T₀  = last.thermo.t
+    Tₐ  = p.ambient_air.ta
+    
+    Fₜ = -Cₚ₀*(T₀ - Tₐ)*abs(Fₜ)/(abs(Fₜ) + R₀*Cₚ₀*abs(T₀ - Tₐ))
+end
 
 # ╔═╡ 1f715ead-8bbe-4735-9b21-0e9e0a0666a8
 @inline function transported_energy(total_mass_fraction, 
@@ -492,14 +512,10 @@ E_{trn} = \left( 1 - m \right) C_{pa} T_a + m C_{ps} T_s + \frac{R_0}{R}
     Cₚₛ = p.source.cps
     Tₛ  = p.source.ts
     
-	# this adjusts the step $F_t$ to ensure conservation of energy
-    Fₜ = curr.sft
-    Fₜₑ = iszero(Fₜ) ? zero(Fₜ) :
-           -Cₚ₀*(T₀ - Tₐ)*abs(Fₜ)/
-               (abs(Fₜ) + R₀*Cₚ₀*abs(T₀ - Tₐ))
+    Fₜ = net_ground_heat_flux(curr,last,p)
     
     base = (1-m)*Cₚₐ*Tₐ + m*Cₚₛ*Tₛ
-    excess = Cₚ₀*T₀ - (1-m₀)*Cₚₐ*Tₐ - m₀*Cₚₛ*Tₛ + Fₜₑ
+    excess = Cₚ₀*T₀ - (1-m₀)*Cₚₐ*Tₐ - m₀*Cₚₛ*Tₛ + Fₜ
 
     return base + (R₀/R)*excess
 end
@@ -1776,6 +1792,8 @@ uuid = "23338594-aafe-5451-b93e-139f81909106"
 # ╟─a3361184-40ab-4374-9d1d-94a5635ae620
 # ╠═2794e095-3884-479b-b4e6-d2d7252aaee4
 # ╟─ce7cdd1b-a5c9-41b2-9170-34e17b784e41
+# ╟─3e1a47c3-540b-4ef6-989b-c5b1dbd282ec
+# ╠═2038dc6e-d2b1-40d5-b33a-cdf89d8c79ab
 # ╠═1f715ead-8bbe-4735-9b21-0e9e0a0666a8
 # ╟─f664087a-4eca-48c1-849d-f43d6dac6cfa
 # ╟─a8ade6fc-3ec6-4da4-a67b-8cd6a4bcf05a
