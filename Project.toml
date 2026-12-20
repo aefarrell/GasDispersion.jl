@@ -1,7 +1,7 @@
 name = "GasDispersion"
 uuid = "ac6af613-5479-4178-853e-9d66de417193"
 version = "0.5.0-DEV"
-authors = ["Allan Farrell <allanf@protonmail.com> and contributors"]
+authors = ["Allan Farrell <75338859+aefarrell@users.noreply.github.com> and contributors"]
 
 [workspace]
 projects = ["docs"]
