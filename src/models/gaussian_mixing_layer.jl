@@ -51,12 +51,11 @@ function vertical_term(z, h, σz, ml::PeriodicMixingLayer)
     Fz = one(z)
     Hₘₓ = ml.mixing_height
     a, b, c = (π*z/Hₘₓ), (π*h/Hₘₓ), (π*σz/Hₘₓ)^2/2
-    @inline bound(k) = -exp(-c*(k+1)^2)/expm1(-c*(2k+3))
+    @inline bound(k) = -exp(-c*(k)^2)/expm1(-c*(2k+1))
     for n=1:ml.nterms
         next_term = cos(n*a)*cos(n*b)*exp(-c*n^2)
         Fz += next_term
-        if bound(n) < ml.rtol*Fz
-            @show bound(n) ml.rtol*Fz Fz
+        if bound(n+1) < ml.rtol*Fz
             break
         end
     end
