@@ -8,16 +8,25 @@ struct SimpleMixingLayer{N<:Integer,F<:Number} <: GaussianVerticalTerm
     mixing_height::F
 end
 
+# Suppose after n terms Fz = Sn + Rn
+# Sn = Σ₀ⁿ Tₖ,  the sum of the first n terms
+# Rn = Σₙ₊₁ Tₖ, the remainder
+# where Tₖ = g(Hₖ₁) + g(Hₖ₂) + g(Hₖ₃) + g(Hₖ₄)
+# Tₖ₊₁ ≤ q*Tₖ where q = g(Hₙ₁ + H)/g(Hₙ₁)
+# Rn ≤ Σₙ₊₁ qᵏ⁻ⁿ Tₙ = Tₙ q/(1-q)
 function vertical_term(z, h, σz, ml::SimpleMixingLayer) 
-    Fz = exp(-0.5*((z-h)/σz)^2) + exp(-0.5*((z+h)/σz)^2)
+    @inline g(x) = exp(-(1/2)*(x/σz)^2)
+    @inline bound(x) = -exp(-2Hₘₓ*(x+Hₘₓ)/σz^2)/expm1(-2Hₘₓ*(x+Hₘₓ)/σz^2)
+    Fz = g(z-h) + g(z+h)
+    Hₘₓ = ml.mixing_height
     for i=1:ml.nterms
-        H₁ = z - (2*i*ml.mixing_height - h)
-        H₂ = z + (2*i*ml.mixing_height - h)
-        H₃ = z - (2*i*ml.mixing_height + h)
-        H₄ = z + (2*i*ml.mixing_height + h)
-        next_term = exp(-0.5*(H₁/σz)^2) + exp(-0.5*(H₂/σz)^2) + exp(-0.5*(H₃/σz)^2) + exp(-0.5*(H₄/σz)^2)
+        H₁ = 2*i*Hₘₓ - z - h
+        H₂ = 2*i*Hₘₓ - z + h
+        H₃ = 2*i*Hₘₓ + z - h
+        H₄ = 2*i*Hₘₓ + z + h
+        next_term = g(H₁) + g(H₂) + g(H₃) + g(H₄)
         Fz += next_term
-        if isapprox(next_term,0;rtol=ml.rtol)
+        if next_term*bound(H₁) < ml.rtol*Fz
             break
         end
     end
@@ -31,16 +40,27 @@ struct PeriodicMixingLayer{N<:Integer,F<:Number} <: GaussianVerticalTerm
     mixing_height::F
 end
 
+# Suppose after n terms Fz = Sn + Rn
+# Sn = Σ₀ⁿ Tₖ,  the sum of the first n terms
+# Rn = Σₙ₊₁ Tₖ, the remainder
+# where Tₖ = cos(nπz/Hₘₓ)*cos(nπh/Hₘₓ)*exp(-(1/2)(nπσz/Hₘₓ)^2)
+# |Tₖ| ≤ exp(-(1/2)*(nπσz/Hₘₓ)^2)
+# |Tₖ₊₁| / |Tₖ| ≤ exp(-(1/2)*(2k+1)*(nπσz/Hₘₓ)^2)
+# |Rn| ≤ exp(-cn^2)/(1 - exp(-c(2n+1))) where c = (πσz/Hₘₓ)^2
 function vertical_term(z, h, σz, ml::PeriodicMixingLayer) 
-    Fz = 1/2
+    Fz = one(z)
+    Hₘₓ = ml.mixing_height
+    a, b, c = (π*z/Hₘₓ), (π*h/Hₘₓ), (π*σz/Hₘₓ)^2/2
+    @inline bound(k) = -exp(-c*(k+1)^2)/expm1(-c*(2k+3))
     for n=1:ml.nterms
-        next_term = cos(n*π*z/ml.mixing_height)*cos(n*π*h/ml.mixing_height)*exp(-0.5*(n*π*σz/ml.mixing_height)^2)
+        next_term = cos(n*a)*cos(n*b)*exp(-c*n^2)
         Fz += next_term
-        if isapprox(next_term,0;rtol=ml.rtol)
+        if bound(n) < ml.rtol*Fz
+            @show bound(n) ml.rtol*Fz Fz
             break
         end
     end
-    return 2*Fz/ml.mixing_height
+    return (2Fz - 1)/Hₘₓ
 end
 
 @doc doc"""
@@ -57,7 +77,7 @@ plume model.
 
 There are two methods for the mixing layer:
 - `:simplemixinglayer` uses a simple method of images, a series of reflections off of the mixing height
-- `:periodicmixinglayer` uses an infinite series of cosine terms to calculate the vertical dispersion, which is more accurate for large mixing heights
+- `:periodicmixinglayer` uses a Fourier series solution, this converges very slowly unless $ \sigma\_z \approx h\_m $
 
 # Keyword Arguments
 - `h_min=1.0`:  Minimum height for windspeed calculations.
@@ -148,7 +168,7 @@ plume model.
 
 There are two methods for the mixing layer:
 - `:simplemixinglayer` uses a simple method of images, a series of reflections off of the mixing height
-- `:periodicmixinglayer` uses an infinite series of cosine terms to calculate the vertical dispersion, which is more accurate for large mixing heights
+- `:periodicmixinglayer` uses a Fourier series solution, this converges very slowly unless $ \sigma\_z \approx h\_m $
 
 # Keyword Arguments
 - `downwash::Bool=false`: Include stack-downwash effects if true.

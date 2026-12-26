@@ -4,7 +4,7 @@ version = "0.5.0-DEV"
 authors = ["Allan Farrell <75338859+aefarrell@users.noreply.github.com> and contributors"]
 
 [workspace]
-projects = ["docs"]
+projects = ["docs", "dev"]
 
 [deps]
 DataInterpolations = "82cc6244-b520-54b8-b5a6-8a565e85f1d0"
@@ -21,7 +21,7 @@ GasDispersionClapeyronExt = "Clapeyron"
 [compat]
 Clapeyron = "0.6"
 DataInterpolations = "3.6, 4, 5, 6, 7, 8, 9, 10"
-Markdown = "1.10"
+Markdown = "^1.10"
 RecipesBase = "1"
 SpecialFunctions = "2"
 julia = "^1.10"
